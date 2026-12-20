@@ -1,0 +1,75 @@
+name: CI
+
+# Rust tests, lint and the web build, on every PR and on main.
+#
+# The test job runs twice:
+# - debug: the runtime invariant checks are live (`debug_assert!`s in
+#   `Domain::trace` — every bounce within its proved f32 budget — and in
+#   `level`, `torus::Oval`, `Libration`), on every trace any test makes;
+# - release: the optimized build the app ships, including the float-budget
+#   and rounding-bound spec tests (`tests/lean_spec.rs`).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (${{ matrix.profile }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: debug
+            flags: ""
+          - profile: release
+            flags: "--release"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.profile }}
+      # `torus_render_test` opens a real macroquad window and reads back a
+      # render target: give it a virtual X display with Mesa software GL.
+      - name: Install Xvfb and Mesa
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libegl1
+      - name: cargo test
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" cargo test ${{ matrix.flags }} --no-fail-fast
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # Fails on deny-level lints. Existing style warnings are reported, not
+      # (yet) gating.
+      - name: cargo clippy
+        run: cargo clippy --all-targets
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm
+      - name: Build release wasm
+        run: cargo build --release --target wasm32-unknown-unknown

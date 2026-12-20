@@ -5,6 +5,8 @@
 //! is an `O(log n)` lookup.  The two branches are the two endpoint-singularity
 //! substitutions described on `Libration`.
 
+use super::oval::Oval;
+
 /// `P(λ) / (roots[skip] − λ)`: the product of the other two factors.
 fn p_without(lam: f32, roots: [f32; 3], skip: usize) -> f32 {
     let mut out = 1.0;
@@ -40,25 +42,12 @@ pub struct Libration {
 }
 
 impl Libration {
-    pub fn new(lo: f32, hi: f32, roots: [f32; 3], knots: usize) -> Self {
-        let lo_is_root = roots.iter().any(|&r| (r - lo).abs() < 1e-6);
-
-        // A degenerate span: the interval collapses to a point (lo == hi), or
-        // two roots coincide near the separatrix (e.g. lo == lc sitting within
-        // 1e-6 of the focal root b), leaving no distinct third root to
-        // integrate against.  Return a zero-length libration instead of
-        // panicking — callers are expected to skip such a level via the
-        // separatrix check in `to_torus`.
-        if (hi - lo).abs() < 1e-9 || !has_third_root(roots, lo, hi) {
-            return Self {
-                lo,
-                hi,
-                both_roots: false,
-                xs: vec![0.0],
-                gs: vec![0.0],
-                w_full: 0.0,
-            };
-        }
+    /// Tabulate the phase on `oval`. The oval's type guarantees what the
+    /// quadrature needs: the upper end is a root of `P`, the interval has
+    /// positive width, and no end is a double root — so `w_full > 0`.
+    pub fn new(oval: &Oval, knots: usize) -> Self {
+        let (lo, hi, roots) = (oval.lo().lambda(), oval.hi().lambda(), oval.roots());
+        let lo_is_root = oval.lo().is_root();
 
         if lo_is_root {
             // Both ends are roots: λ = lo + (hi−lo) sin²φ, φ ∈ [0, π/2].
@@ -94,6 +83,7 @@ impl Libration {
                 prev_f = f;
             }
             let w_full = *gs.last().unwrap();
+            debug_assert!(w_full > 0.0, "non-degenerate oval has a positive half-period");
             Self {
                 lo,
                 hi,
@@ -126,6 +116,7 @@ impl Libration {
                 prev_s = s;
             }
             let w_full = *gs.last().unwrap();
+            debug_assert!(w_full > 0.0, "non-degenerate oval has a positive half-period");
             Self {
                 lo,
                 hi,
@@ -164,13 +155,6 @@ impl Libration {
             2.0 * std::f32::consts::PI - t
         }
     }
-}
-
-/// True if there is a third root distinct from both `lo` and `hi`.
-fn has_third_root(roots: [f32; 3], lo: f32, hi: f32) -> bool {
-    roots
-        .iter()
-        .any(|&r| (r - lo).abs() > 1e-6 && (r - hi).abs() > 1e-6)
 }
 
 /// Index of the root closest to `target` (ties → earliest).
@@ -213,44 +197,31 @@ fn interp(x: f32, xs: &[f32], ys: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::torus::ConfocalParams;
 
-    /// A degenerate span (lo == hi, both coinciding with a root, e.g. the
-    /// caustic sitting exactly on a wall) must not panic and must yield a
-    /// zero-length libration.
+    /// Degenerate spans can no longer reach the quadrature: the caustic on
+    /// the wall, or the hyperbolic caustic within 1e-6 of the focal root b
+    /// (the old panic), are rejected when the `Oval` is built.
     #[test]
-    fn degenerate_span_does_not_panic() {
-        let lo = 1.0;
-        let hi = 1.0;
-        let roots = [4.0, 1.0, 1.0]; // lo == hi == a root (b or lc)
-        let lib = Libration::new(lo, hi, roots, 512);
-        assert_eq!(lib.w_full, 0.0);
-        assert!((lib.w(lo) - 0.0).abs() < 1e-9);
+    fn degenerate_spans_have_no_oval() {
+        let cf = ConfocalParams::standard();
+        assert!(Oval::lambda1(&cf, 0.5, 0.5).is_none());
+        assert!(Oval::lambda2(&cf, cf.b + 5e-7, None).is_none());
+        assert!(Oval::lambda1(&cf, cf.b + 5e-7, 0.0).is_none());
     }
 
-    /// A normal both-roots span still integrates to a positive half-period.
+    /// Every non-degenerate oval integrates to a positive, finite half-period.
     #[test]
-    fn both_roots_span_is_positive() {
-        let lo = 2.0;
-        let hi = 4.0;
-        let roots = [6.0, 1.0, 2.0]; // lo is a root (lc=2), hi=4 a wall, third=6
-        let lib = Libration::new(lo, hi, roots, 512);
-        assert!(lib.w_full > 0.0);
-        assert!(lib.w_full.is_finite());
-    }
-
-    /// The reported panic: hyperbolic path with lo = lc sitting within 1e-6 of
-    /// the focal root b, so the third candidate root (b) coincides with lo and
-    /// no distinct third root exists.  Must not panic.
-    #[test]
-    fn hyperbolic_lo_near_focal_root_does_not_panic() {
-        // a = 4, b = 1, lc = 1 + 5e-7 (within 1e-6 of b).  roots = [a, b, lc].
-        let a = 4.0f32;
-        let b = 1.0f32;
-        let lc = b + 5e-7;
-        let lo = lc;
-        let hi = a;
-        let roots = [a, b, lc];
-        let lib = Libration::new(lo, hi, roots, 512);
-        assert!(lib.w_full.is_finite(), "w_full must be finite, not panic");
+    fn ovals_have_positive_half_period() {
+        let cf = ConfocalParams::standard();
+        for lc in [0.2f32, 0.9, 1.1, 2.0, 3.5] {
+            for o in [Oval::lambda1(&cf, lc, 0.0), Oval::lambda2(&cf, lc, Some(2.5)), Oval::lambda2(&cf, lc, None)]
+                .into_iter()
+                .flatten()
+            {
+                let lib = Libration::new(&o, 512);
+                assert!(lib.w_full > 0.0 && lib.w_full.is_finite(), "{o:?}");
+            }
+        }
     }
 }

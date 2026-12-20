@@ -26,9 +26,21 @@ In this project: `a = 4, b = 1`.
 For a billiard inside a confocal quadric, each trajectory conserves:
 
 1. **Energy:** `H = ½|v|²` (speed remains constant after elastic reflection).
-2. **Confocal constant:** `Λ = vx²/a + vy²/b − (x·vy − y·vx)² / (ab)`.
+2. **Caustic parameter:** with angular momentum `L = x·vy − y·vx`,
+   `Λ = (b·vx² + a·vy² − L²) / |v|²` (for a unit velocity, `Λ = b − L² + (a − b)·vy²`,
+   which is what `torus::confocal::caustic` computes).
 
-Every segment of the trajectory is tangent to the caustic quadric `Q_Λ(x,y) = 0`.
+   The numerator `F = b·vx² + a·vy² − L²` is the conserved quantity;
+   `vx²/a + vy²/b − L²/(ab)`, sometimes quoted instead, equals `F/(ab)` — also
+   conserved, but it is *not* the caustic parameter (Lean: `doc_formula_eq`).
+
+Every segment of the trajectory is tangent to the caustic quadric `Q_Λ(x,y) = 0`:
+the line through `p` with direction `v` touches `Q_μ` iff `μ = Λ(p, v)`
+(Lean: `tangent_iff`), and reflection off *any* quadric of the family preserves
+`Λ` (Lean: `caustic_reflect`, `caustic_conserved`).
+
+> These statements are machine-checked in [`lean/BilliardSpec`](../../lean/README.md);
+> `tests/lean_spec.rs` checks that the Rust code obeys them.
 
 ## Reflection Law
 

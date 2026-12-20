@@ -149,8 +149,8 @@ pub fn sample_flat_boundary(
     let mut out = Vec::new();
 
     let mut push = |p: Vec2, is_caustic: bool| {
-        for vel in crate::phase3d::velocities_for_lambda(p, lam, cf.a, cf.b) {
-            let sample = PhaseSample::new(p.x, p.y, vel.x, vel.y);
+        for lp in crate::level::fibre(p, lam, &cf).points() {
+            let sample = lp.sample();
             if let Ok(flat) = to_flat(&sample, &cf, level) {
                 out.push((
                     FlatPhasePoint {

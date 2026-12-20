@@ -1,3 +1,4 @@
+use crate::level::{fibre, LevelPoint};
 use macroquad::prelude::*;
 
 /// A 3D phase space point (x, y, θ/π) where θ = atan2(vy, vx)
@@ -308,54 +309,6 @@ pub fn sample_trajectory_phase_full(
     pts
 }
 
-/// Find the velocity direction(s) at position `pos` that give the target
-/// second integral `lam` (with |v| = 1).
-///
-/// For a fixed Λ and position, there are exactly two unit velocity directions
-/// (the two tangents to the confocal caustic through that point).  Sampling
-/// both directions across many positions fills out the full 2D Liouville torus,
-/// which is what the PCA dimensionality test needs.
-pub fn velocities_for_lambda(pos: Vec2, lam: f32, a: f32, b: f32) -> Vec<Vec2> {
-    let mut out = Vec::new();
-    let n = 720;
-    let mut prev = f_lam(0.0, pos, lam, a, b);
-    for i in 1..=n {
-        let th = 2.0 * std::f32::consts::PI * i as f32 / n as f32;
-        let cur = f_lam(th, pos, lam, a, b);
-        if prev * cur < 0.0 {
-            // Bisect to refine the root.
-            let mut lo = 2.0 * std::f32::consts::PI * (i - 1) as f32 / n as f32;
-            let mut hi = th;
-            for _ in 0..40 {
-                let mid = 0.5 * (lo + hi);
-                if f_lam(mid, pos, lam, a, b) * f_lam(lo, pos, lam, a, b) < 0.0 {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
-            }
-            let th_root = 0.5 * (lo + hi);
-            out.push(vec2(th_root.cos(), th_root.sin()));
-        }
-        prev = cur;
-    }
-    out
-}
-
-/// Λ(θ) − lam for a unit velocity at angle θ.
-///
-/// Must match `torus::confocal::caustic` exactly (the canonical conserved
-/// quantity `Λ = b − L² + (a−b)vy²`, `L = x·vy − y·vx`) — an earlier version
-/// used a differently-normalized `vx²/a + vy²/b − L²/(ab)` (equal to
-/// `caustic()/a`, not `caustic()`), so it solved for `lam/a` instead of
-/// `lam` and silently returned no roots whenever the true target `lam`
-/// exceeded that scaled-down range.
-fn f_lam(th: f32, pos: Vec2, lam: f32, a: f32, b: f32) -> f32 {
-    let (vx, vy) = (th.cos(), th.sin());
-    let l = pos.x * vy - pos.y * vx;
-    b - l * l + (a - b) * vy * vy - lam
-}
-
 /// A length scale for how much of the billiard the trajectory is allowed to
 /// reach at the current second integral `lam`.
 ///
@@ -556,10 +509,11 @@ pub fn boundary_preimage_points(
     let mut cache = crate::torus::TorusCache::default();
     let mut out = Vec::new();
 
-    // Map one physical point (position + one phase-space velocity, which is
-    // always a caustic tangent) onto the torus.
-    let mut map_velocity = |p: Vec2, vel: Vec2, is_caustic: bool| {
-        let sample = crate::torus::PhaseSample::new(p.x, p.y, vel.x, vel.y);
+    // Map one point of the level onto the torus.  Taking a `LevelPoint` (not a
+    // raw velocity) guarantees the sample is on the level `lam` being drawn.
+    let mut map_velocity = |lp: &LevelPoint, is_caustic: bool| {
+        let (p, vel) = (lp.pos(), lp.vel());
+        let sample = lp.sample();
         let mut params = crate::torus::TorusParams {
             confocal: &cf,
             lam_wall: bounds.0,
@@ -583,15 +537,20 @@ pub fn boundary_preimage_points(
     };
 
     // Elliptic border: on the elliptic side (λc < b) the outer ellipse is a
-    // turning point of the λ₁-libration, where the ball glides tangent to the
-    // ellipse.  This maps to a *full circle* on each of the two tori (upper arc
-    // → torus 0, lower arc → torus 1).  The velocity is tangent to the outer
-    // ellipse Q_λ_ell = 0, i.e. v ∥ ∇⊥Q_λ_ell (d₁ = 0), not a caustic tangent.
+    // *wall* of the λ₁-libration (its turning point is the caustic λ₁ = λc).
+    // At a wall point the level-λc velocities are the caustic tangents through
+    // that point — four of them, in reflection pairs that the bounce
+    // identifies — and they all map to θ₁ = 0: the wall's preimage is one
+    // circle on each of the two tori (upper arc → torus 0, lower → torus 1).
+    //
+    // (Using the velocity tangent to the *wall* instead gives a phase point
+    // whose caustic is the wall itself, λc = λ_ell — not on this level at all;
+    // `to_torus` then builds a zero-width libration and returns NaN.  Lean:
+    // `tangent_iff`, `reflect_chart`, `turning_at_caustic`.)
     let ell_wall = crate::confocal::ConfocalStructure::of_domain(domain)
         .map(|s| s.lambda_ell)
         .unwrap_or(0.0);
     if lam < cf.b - 1e-4 {
-        let ell_quad = crate::quadratic::confocal(cf, ell_wall);
         // Sample the outer-ellipse arcs directly (denser and exact).
         let mut samples = Vec::new();
         for seg in &domain.segments {
@@ -602,11 +561,9 @@ pub fn boundary_preimage_points(
             }
         }
         for p in samples {
-            // Tangent to the outer ellipse (the λ₁-libration turning point).
-            let g = ell_quad.grad(p);
-            let tan = vec2(-g.y, g.x).normalize();
-            map_velocity(p, tan, false);
-            map_velocity(p, -tan, false);
+            for lp in fibre(p, lam, &cf).points() {
+                map_velocity(lp, false);
+            }
         }
     }
 
@@ -618,10 +575,9 @@ pub fn boundary_preimage_points(
         let quad = crate::quadratic::confocal(cf, lam);
         for p in quad.sample_boundary(60) {
             if domain.contains(p) {
-                let g = quad.grad(p);
-                let tan = vec2(-g.y, g.x).normalize();
-                map_velocity(p, tan, true);
-                map_velocity(p, -tan, true);
+                let lp = LevelPoint::caustic_tangent(p, lam, &cf, vec2(0.0, 1.0));
+                map_velocity(&lp, true);
+                map_velocity(&lp.reversed(), true);
             }
         }
     }

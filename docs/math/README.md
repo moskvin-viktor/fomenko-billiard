@@ -23,6 +23,11 @@ Read in this order:
    stratum-boundary events, and how the whole sweep assembles into a Reeb
    graph.
 
+The core statements are formalized in Lean 4 / Mathlib under
+[`lean/`](../../lean/README.md) (confocal geometry, conservation of `Λ`, the
+slider range, and `genus = 1 + n_reflex`), and `tests/lean_spec.rs` tests the
+Rust implementation against them.
+
 See [`references.md`](references.md) for the background literature these docs
 build on, and [`../implementation/`](../implementation/architecture.md) for
 how this theory maps onto the code.

@@ -36,8 +36,23 @@ cargo run --release
 ```
 
 ```sh
-cargo test
+cargo test             # debug: runtime invariant checks are live
+cargo test --release
 ```
+
+The mathematics is formalized in Lean 4 under [`lean/`](lean/README.md), and
+`tests/lean_spec.rs` checks the Rust code against those theorems (property
+tests, exact interval tests of the real code path, proved float bounds).
+
+```sh
+cd lean && lake exe cache get && lake build        # check every proof
+python3 ../tools/check_lean.py --lean-dir .        # no sorry / custom axioms
+```
+
+CI (`.github/workflows/`): `ci.yml` runs the tests in debug and release, clippy
+and the wasm build; `lean.yml` builds the proofs and checks that the files
+generated from them (`lean/vectors/genus.txt`, `src/generated/spec.rs`) are
+current.
 
 ## Controls
 

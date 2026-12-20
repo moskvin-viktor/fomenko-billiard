@@ -10,10 +10,12 @@
 
 pub mod confocal;
 pub mod map;
+pub mod oval;
 pub mod quadrature;
 
 // Re-exports so the public surface is unchanged: callers use `torus::xyz`
 // rather than reaching into the submodules.
 pub use confocal::{caustic, confocal, lam_dots, nu_angle, ConfocalParams, PhaseSample};
 pub use map::{to_torus, TorusCache, TorusParams};
+pub use oval::{End, Oval};
 pub use quadrature::Libration;

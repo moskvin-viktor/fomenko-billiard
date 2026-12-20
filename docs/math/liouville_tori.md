@@ -105,6 +105,10 @@ Simplest to normalize $v$ at the top of the mapping function and forget about it
 
 ### Separation
 
+> Formalized in [`lean/BilliardSpec/Chart.lean`](../../lean/BilliardSpec/Chart.lean)
+> (chart velocities, accessible region, four-point fibre, folds) and
+> [`Phase.lean`](../../lean/BilliardSpec/Phase.lean) (`w' = 1/√P`, equal phase rates).
+
 Hamilton–Jacobi separates, and both degrees of freedom obey the **same** equation:
 
 $$p_{\lambda_i}^2 = \frac{\lambda_c - \lambda_i}{4\,(\lambda_i - a)(\lambda_i - b)}, \qquad i = 1, 2.$$
@@ -132,6 +136,12 @@ Equivalently $\dot\lambda_i = \pm\,2\sqrt{P(\lambda_i)}\,/\,\lvert\lambda_2 - \l
 $$dt = \frac{\lambda_2 - \lambda_1}{2\sqrt{P(\lambda_1)}}\,d\lambda_1.$$
 
 The $(\lambda_2 - \lambda_1)$ factor couples the two degrees of freedom, so the phases built in §6 give a **wiggly** winding curve on the torus, not a straight line at constant speed. Same topology, same rotation number, same closed-vs-dense dichotomy — but not the linearized flow. See the end of §6 if you need the real thing.
+
+> **Note (proved in [`Rotation.lean`](../../lean/BilliardSpec/Rotation.lean)).** Only the
+> *time parametrization* is non-uniform. Both phases advance at the same rate
+> (`phase_rates`), so the orbit's *image* in `(θ₁, θ₂)` is an exact straight
+> line of slope `k₂W₂/(k₁W₁)` (`orbit_is_straight`); `tests/lean_spec.rs`
+> checks this on `to_torus`.
 
 ---
 

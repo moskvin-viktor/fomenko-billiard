@@ -494,7 +494,7 @@ fn snap_velocity(
 /// b`) — a *real* domain arc, constant-λ along its whole length. Sample
 /// points on it (filtering the full boundary sample to that one λ value), and
 /// for each solve for the velocity directions that give the true `lam` via
-/// [`crate::phase3d::velocities_for_lambda`], keeping only the ones that
+/// [`crate::level::fibre`], keeping only the ones that
 /// point back into the table (a wall point has both inward and outward
 /// solutions; unlike the on-caustic case, this velocity is a genuine
 /// reflection, not a tangent).
@@ -539,10 +539,10 @@ fn table_wall_fallback_starts(
         if i % step != 0 {
             continue;
         }
-        for v in crate::phase3d::velocities_for_lambda(p, lam, cf.a, cf.b) {
-            let q = p + 1e-3 * v;
+        for lp in crate::level::fibre(p, lam, &cf).points() {
+            let q = p + 1e-3 * lp.vel();
             if t.contains(q.x, q.y, &cf) {
-                starts.push((p, v));
+                starts.push((p, lp.vel()));
             }
         }
         if sampling == CausticSampling::Sparse && !starts.is_empty() {
