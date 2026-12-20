@@ -1,11 +1,16 @@
 name: Lean spec
 
-# Checks the Lean specification in `lean/` and that the Rust code matches it.
+# Checks the Lean specification in `lean/` and that the files generated from
+# it are current. (The Rust tests against the spec run in `ci.yml`.)
 
 on:
   push:
     branches: [main]
   pull_request:
+
+concurrency:
+  group: lean-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lean:
@@ -17,6 +22,16 @@ jobs:
         run: |
           curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Mathlib and the Lean build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/mathlib
+            lean/.lake
+          key: lean-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}-${{ hashFiles('lean/**/*.lean') }}
+          restore-keys: |
+            lean-${{ hashFiles('lean/lean-toolchain', 'lean/lake-manifest.json') }}-
 
       - name: Fetch Mathlib cache
         working-directory: lean
@@ -36,11 +51,3 @@ jobs:
       - name: Generated Rust (src/generated/spec.rs) is up to date
         working-directory: lean
         run: lake env lean GenRust.lean | diff -u ../src/generated/spec.rs -
-
-  rust-vs-lean:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Rust implementation vs Lean spec
-        run: cargo test --release --test lean_spec
