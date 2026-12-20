@@ -39,8 +39,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.profile }}
+      # `torus_render_test` opens a real macroquad window and reads back a
+      # render target: give it a virtual X display with Mesa software GL.
+      - name: Install Xvfb and Mesa
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libegl1
       - name: cargo test
-        run: cargo test ${{ matrix.flags }} --no-fail-fast
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" cargo test ${{ matrix.flags }} --no-fail-fast
 
   clippy:
     runs-on: ubuntu-latest
