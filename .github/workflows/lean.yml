@@ -1,0 +1,46 @@
+name: Lean spec
+
+# Checks the Lean specification in `lean/` and that the Rust code matches it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan
+        run: |
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Mathlib cache
+        working-directory: lean
+        run: lake exe cache get
+
+      - name: Build (checks every proof)
+        working-directory: lean
+        run: lake build
+
+      - name: Axiom check (no sorry / native_decide / custom axioms)
+        run: python3 tools/check_lean.py --lean-dir lean
+
+      - name: Test vectors are up to date
+        working-directory: lean
+        run: lake exe genvectors | diff -u vectors/genus.txt -
+
+      - name: Generated Rust (src/generated/spec.rs) is up to date
+        working-directory: lean
+        run: lake env lean GenRust.lean | diff -u ../src/generated/spec.rs -
+
+  rust-vs-lean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust implementation vs Lean spec
+        run: cargo test --release --test lean_spec

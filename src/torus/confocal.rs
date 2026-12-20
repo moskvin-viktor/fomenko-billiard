@@ -50,31 +50,13 @@ impl PhaseSample {
 /// compute the larger-magnitude root by the standard formula and get the
 /// other from the product `q / λ_big`.
 pub fn confocal(x: f32, y: f32, cf: &ConfocalParams) -> (f32, f32) {
-    let a = cf.a;
-    let b = cf.b;
-    let p = a + b - x * x - y * y; // λ₁ + λ₂
-    let q = a * b - b * x * x - a * y * y; // λ₁ · λ₂
-    let disc = (p * p - 4.0 * q).max(0.0); // (λ₂ − λ₁)²
-    let big = if p >= 0.0 {
-        0.5 * (p + disc.sqrt())
-    } else {
-        0.5 * (p - disc.sqrt())
-    };
-    let small = if big != 0.0 { q / big } else { 0.0 };
-    if small <= big {
-        (small, big)
-    } else {
-        (big, small)
+    crate::geom::confocal_coords(cf.a, cf.b, x, y)
     }
-}
 
 /// Caustic parameter `λc`.  Normalizes `v`, so any speed is fine.
 pub fn caustic(s: &PhaseSample, cf: &ConfocalParams) -> f32 {
-    let n = (s.vx * s.vx + s.vy * s.vy).sqrt();
-    let (vx, vy) = (s.vx / n, s.vy / n);
-    let l = s.x * vy - s.y * vx;
-    cf.b - l * l + (cf.a - cf.b) * vy * vy
-}
+    crate::geom::caustic(cf.a, cf.b, (s.x, s.y), (s.vx, s.vy))
+    }
 
 /// Unfolded angle around the ellipse `λ = λ₁`.  Exact:
 /// `x = √(a − λ₁) cos ν`, `y = √(b − λ₁) sin ν`.
@@ -87,10 +69,5 @@ pub fn nu_angle(x: f32, y: f32, lam1: f32, cf: &ConfocalParams) -> f32 {
 /// Time derivatives of the confocal coordinates, by implicit differentiation
 /// of the quadratic — no square roots, no branch ambiguity.
 pub fn lam_dots(s: &PhaseSample, lam1: f32, lam2: f32, cf: &ConfocalParams) -> (f32, f32) {
-    let a = cf.a;
-    let b = cf.b;
-    let d = lam1 - lam2;
-    let d1 = 2.0 * (s.x * (b - lam1) * s.vx + s.y * (a - lam1) * s.vy) / d;
-    let d2 = -2.0 * (s.x * (b - lam2) * s.vx + s.y * (a - lam2) * s.vy) / d;
-    (d1, d2)
-}
+    crate::geom::lam_dots(cf.a, cf.b, (s.x, s.y), (s.vx, s.vy), lam1, lam2)
+    }

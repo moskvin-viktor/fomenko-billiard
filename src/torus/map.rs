@@ -12,14 +12,18 @@
 //! implementation in `docs/math/liouville_tori.md`.
 
 use crate::torus::confocal::{caustic, confocal, lam_dots, nu_angle, ConfocalParams, PhaseSample};
+use crate::torus::oval::Oval;
 use crate::torus::quadrature::Libration;
 
 /// Per-trajectory cache of the precomputed `Libration`s.  `λc` is fixed along
 /// a trajectory, so build the splines once and reuse them for every sample.
+/// Each spline remembers the [`Oval`] it was built for and is rebuilt if asked
+/// for a different one, so a cache reused across levels never returns a stale
+/// phase table.
 #[derive(Default)]
 pub struct TorusCache {
-    l1: Option<Libration>,
-    l2: Option<Libration>,
+    l1: Option<(Oval, Libration)>,
+    l2: Option<(Oval, Libration)>,
 }
 
 impl TorusCache {
@@ -27,18 +31,21 @@ impl TorusCache {
     /// but costlier to build (built once per trajectory, then O(log n) lookups).
     const KNOTS: usize = 512;
 
-    /// The `λ₁` / `λ₂` `Libration` for this trajectory, building and caching it
-    /// on first use.  Each oval is fixed along a trajectory (`λc` constant), so
-    /// the spline is built at most once.
-    fn l1(&mut self, lo: f32, hi: f32, roots: [f32; 3]) -> &Libration {
-        self.l1
-            .get_or_insert_with(|| Libration::new(lo, hi, roots, Self::KNOTS))
+    fn get<'c>(slot: &'c mut Option<(Oval, Libration)>, oval: &Oval) -> &'c Libration {
+        if slot.as_ref().is_none_or(|(o, _)| o != oval) {
+            *slot = Some((*oval, Libration::new(oval, Self::KNOTS)));
+        }
+        &slot.as_ref().unwrap().1
     }
 
-    /// See [`Self::l1`].
-    fn l2(&mut self, lo: f32, hi: f32, roots: [f32; 3]) -> &Libration {
-        self.l2
-            .get_or_insert_with(|| Libration::new(lo, hi, roots, Self::KNOTS))
+    /// The `λ₁` `Libration` on `oval`, built on first use.
+    fn l1(&mut self, oval: &Oval) -> &Libration {
+        Self::get(&mut self.l1, oval)
+    }
+
+    /// The `λ₂` `Libration` on `oval`, built on first use.
+    fn l2(&mut self, oval: &Oval) -> &Libration {
+        Self::get(&mut self.l2, oval)
     }
 }
 
@@ -69,8 +76,6 @@ struct CaseParams {
     /// Time derivatives of `(λ₁, λ₂)`.
     d1: f32,
     d2: f32,
-    /// The cubic roots `[a, b, λc]`.
-    roots: [f32; 3],
 }
 
 /// Map one phase-space sample to `(θ₁, θ₂, torus_index)`.
@@ -89,7 +94,6 @@ pub fn to_torus(s: &PhaseSample, params: &mut TorusParams) -> (f32, f32, u32) {
         lc,
         d1,
         d2,
-        roots: [cf.a, cf.b, lc],
     };
 
     // Separatrix: the torus degenerates here.  Return a sentinel index.
@@ -104,6 +108,24 @@ pub fn to_torus(s: &PhaseSample, params: &mut TorusParams) -> (f32, f32, u32) {
     }
 }
 
+/// θ on a simple libration (wall ↔ turn, `k = 1`): `π w/W` on the increasing
+/// branch, `2π − π w/W` on the decreasing one.
+fn simple_angle(cache: &mut TorusCache, oval: &Oval, lam: f32, increasing: bool) -> f32 {
+    debug_assert_eq!(oval.k(), 1);
+    cache.l1(oval).theta(lam, increasing)
+}
+
+/// θ on a libration through a fold (`k = 2`): the unfolded phase
+/// `u ∈ [0, 2W]` maps to `π u/(2W)`, mirrored on the decreasing branch.
+fn folded_angle(lib: &Libration, u: f32, increasing: bool) -> f32 {
+    let f = std::f32::consts::PI * u / (2.0 * lib.w_full);
+    if increasing {
+        f
+    } else {
+        2.0 * std::f32::consts::PI - f
+    }
+}
+
 /// Case A — elliptic caustic on a full ellipse (no hyperbola walls): `β = None`.
 /// `ν` circulates and the torus splits by the sign of the angular momentum.
 fn elliptic_full_ellipse(
@@ -112,8 +134,9 @@ fn elliptic_full_ellipse(
     r: &CaseParams,
 ) -> (f32, f32, u32) {
     let cf = params.confocal;
-    let l1 = params.cache.l1(params.lam_wall, r.lc, r.roots);
-    let th1 = l1.theta(r.lam1, r.d1 > 0.0);
+    // A collapsed λ₁ oval (the caustic on the wall) is a single phase.
+    let th1 = Oval::lambda1(cf, r.lc, params.lam_wall)
+        .map_or(0.0, |o| simple_angle(params.cache, &o, r.lam1, r.d1 > 0.0));
 
     let th2 = nu_angle(s.x, s.y, r.lam1, cf).rem_euclid(2.0 * std::f32::consts::PI);
     let idx = if s.x * s.vy - s.y * s.vx > 0.0 { 0 } else { 1 };
@@ -128,21 +151,16 @@ fn elliptic_confocal_square(
     r: &CaseParams,
 ) -> (f32, f32, u32) {
     let cf = params.confocal;
-    // Compute `th1` fully before further borrowing `params.cache` for `l2`.
-    let th1 = params
-        .cache
-        .l1(params.lam_wall, r.lc, r.roots)
-        .theta(r.lam1, r.d1 > 0.0);
+    let th1 = Oval::lambda1(cf, r.lc, params.lam_wall)
+        .map_or(0.0, |o| simple_angle(params.cache, &o, r.lam1, r.d1 > 0.0));
 
-    let l2 = params.cache.l2(params.beta.unwrap(), cf.a, r.roots);
+    // λ₂: wall β → fold at a (x = 0), unfolded by sign(x).
     let tau = if s.x >= 0.0 { 1.0 } else { -1.0 };
-    let u2 = l2.w_full - tau * l2.tail(r.lam2);
-    let frac = std::f32::consts::PI * u2 / (2.0 * l2.w_full);
-    let th2 = if tau * r.d2 > 0.0 {
-        frac
-    } else {
-        2.0 * std::f32::consts::PI - frac
-    };
+    let th2 = Oval::lambda2(cf, r.lc, params.beta).map_or(0.0, |o| {
+        let l2 = params.cache.l2(&o);
+        let u2 = l2.w_full - tau * l2.tail(r.lam2);
+        folded_angle(l2, u2, tau * r.d2 > 0.0)
+    });
     let idx = if s.y >= 0.0 { 0 } else { 1 };
     (th1, th2, idx)
 }
@@ -152,39 +170,30 @@ fn elliptic_confocal_square(
 ///
 /// Angle convention: θ₁ is always the angle whose libration *collapses* at the
 /// degenerate levels of the band (matching the elliptic cases, where θ₁ is the
-/// wall–caustic libration).  Here that is the `λ₂` libration between the
-/// caustic `λc` and `a` — its width vanishes as `λc → a` (focal axis).  The
-/// surviving `λ₁` cycle (wall → b → wall) is θ₂.  With this convention the
-/// standard-donut embedder can always render a collapse as the *tube* radius
-/// shrinking (torus thins onto its equator ring) instead of the hole closing.
+/// wall–caustic libration).  Here that is the `λ₂` libration up to the fold at
+/// `a` — its width vanishes as `λc → a` (focal axis).  The surviving `λ₁` cycle
+/// (wall → b → wall) is θ₂.  With this convention the standard-donut embedder
+/// can always render a collapse as the *tube* radius shrinking (torus thins
+/// onto its equator ring) instead of the hole closing.
 fn hyperbolic(params: &mut TorusParams, s: &PhaseSample, r: &CaseParams) -> (f32, f32, u32) {
     let cf = params.confocal;
 
-    // The collapsing `λ₂` libration (caustic ↔ a): θ₁.
-    let th1 = {
-        let h2 = params.cache.l2(r.lc, cf.a, r.roots);
-        let tau = if s.x >= 0.0 { 1.0 } else { -1.0 };
+    // λ₂ → fold at a: θ₁.  Its lower end (caustic, or the wall β when the
+    // caustic lies outside the table) is decided by `Oval::lambda2`.
+    let tau = if s.x >= 0.0 { 1.0 } else { -1.0 };
+    let th1 = Oval::lambda2(cf, r.lc, params.beta).map_or(0.0, |o| {
+        let h2 = params.cache.l2(&o);
         let u2 = h2.w_full - tau * h2.tail(r.lam2);
-        let f2 = std::f32::consts::PI * u2 / (2.0 * h2.w_full);
-        if tau * r.d2 > 0.0 {
-            f2
-        } else {
-            2.0 * std::f32::consts::PI - f2
-        }
-    };
+        folded_angle(h2, u2, tau * r.d2 > 0.0)
+    });
 
-    // The surviving `λ₁` cycle (wall → b → wall): θ₂.
+    // λ₁: wall → fold at b (focal segment, y = 0) → wall: θ₂.
     let sig = if s.y >= 0.0 { 1.0 } else { -1.0 };
-    let th2 = {
-        let h1 = params.cache.l1(params.lam_wall, cf.b, r.roots);
+    let th2 = Oval::lambda1(cf, r.lc, params.lam_wall).map_or(0.0, |o| {
+        let h1 = params.cache.l1(&o);
         let u1 = h1.w_full + sig * h1.tail(r.lam1);
-        let f1 = std::f32::consts::PI * u1 / (2.0 * h1.w_full);
-        if -sig * r.d1 > 0.0 {
-            f1
-        } else {
-            2.0 * std::f32::consts::PI - f1
-        }
-    };
+        folded_angle(h1, u1, -sig * r.d1 > 0.0)
+    });
 
     (th1, th2, 0)
 }

@@ -30,27 +30,23 @@ impl ConfocalQuadric {
     /// Evaluate Q(x, y).  The interior (inside the billiard) is Q(p) < 0.
     #[allow(dead_code)]
     pub fn eval(&self, p: Vec2) -> f32 {
-        let a = self.a_param;
-        let b = self.b_param;
-        let lam = self.lambda;
-        (b - lam) * p.x * p.x + (a - lam) * p.y * p.y - (a - lam) * (b - lam)
+        crate::geom::q(self.a_param, self.b_param, self.lambda, (p.x, p.y))
     }
 
     /// Gradient ∇Q.
     pub fn grad(&self, p: Vec2) -> Vec2 {
-        let a = self.a_param;
-        let b = self.b_param;
-        let lam = self.lambda;
-        vec2(2.0 * (b - lam) * p.x, 2.0 * (a - lam) * p.y)
+        let g = crate::geom::grad(self.a_param, self.b_param, self.lambda, (p.x, p.y));
+        vec2(g.0, g.1)
     }
 
     pub fn inward_normal(&self, p: Vec2) -> Vec2 {
-        -self.grad(p).normalize()
+        let n = crate::geom::inward_normal(self.a_param, self.b_param, self.lambda, (p.x, p.y));
+        vec2(n.0, n.1)
     }
 
     pub fn reflect(&self, p: Vec2, dir: Vec2) -> Vec2 {
-        let n = self.inward_normal(p);
-        dir - 2.0 * dir.dot(n) * n
+        let r = crate::geom::reflect(self.a_param, self.b_param, self.lambda, (p.x, p.y), (dir.x, dir.y));
+        vec2(r.0, r.1)
     }
 
     /// Smallest positive t where ray p + t·dir hits Q = 0.
@@ -68,38 +64,10 @@ impl ConfocalQuadric {
     /// ray-casting containment tests, which need every crossing to get
     /// parity right.
     pub fn intersect_roots(&self, p: Vec2, dir: Vec2) -> (Option<f32>, Option<f32>) {
-        let a = self.a_param;
-        let b = self.b_param;
-        let lam = self.lambda;
-        let bx = b - lam;
-        let ay = a - lam;
-
-        let qa = bx * dir.x * dir.x + ay * dir.y * dir.y;
-        let qb = 2.0 * (bx * p.x * dir.x + ay * p.y * dir.y);
-        let qc = bx * p.x * p.x + ay * p.y * p.y - ay * bx;
-
-        let eps = 1e-6;
-        if qa.abs() < 1e-12 {
-            if qb.abs() < 1e-12 {
-                return (None, None);
-            }
-            let t = -qc / qb;
-            return if t > eps { (Some(t), None) } else { (None, None) };
-        }
-
-        let disc = qb * qb - 4.0 * qa * qc;
-        if disc < 0.0 {
-            return (None, None);
-        }
-        let sd = disc.sqrt();
-        let mut t1 = (-qb - sd) / (2.0 * qa);
-        let mut t2 = (-qb + sd) / (2.0 * qa);
-        if t1 > t2 {
-            std::mem::swap(&mut t1, &mut t2);
-        }
-        let r1 = if t1 > eps { Some(t1) } else { None };
-        let r2 = if t2 > eps { Some(t2) } else { None };
-        (r1, r2)
+        // Cancellation-free roots (see `geom::intersect_roots`): the textbook
+        // `(−qb ± √disc)/2qa` landed hits hundreds of ulps off the wall
+        // (`float_spec` in `tests/lean_spec.rs`).
+        crate::geom::intersect_roots(self.a_param, self.b_param, self.lambda, (p.x, p.y), (dir.x, dir.y))
     }
 
     /// Centre of the quadric (∇Q = 0).
@@ -131,47 +99,10 @@ impl ConfocalQuadric {
     /// Intersection points of two confocal quadrics with the same a, b.
     /// Returns 4 points [tr, br, bl, tl] when they exist.
     pub fn intersections(l1: &Self, l2: &Self) -> Option<[Vec2; 4]> {
-        let a = l1.a_param;
-        let b = l1.b_param;
-        let lam1 = l1.lambda;
-        let lam2 = l2.lambda;
-
-        // Solve the linear system in x², y²:
-        //   (b-λ₁)x² + (a-λ₁)y² = r₁,   rᵢ = (a-λᵢ)(b-λᵢ)
-        //   (b-λ₂)x² + (a-λ₂)y² = r₂
-        //
-        // In matrix form:
-        //   [ b-λ₁  a-λ₁ ] [x²]   [ r₁ ]
-        //   [ b-λ₂  a-λ₂ ] [y²] = [ r₂ ]
-        //
-        // det = (b-λ₁)(a-λ₂) - (b-λ₂)(a-λ₁) = (a-b)(λ₂-λ₁)
-        //
-        // Cramer's rule:
-        //   x² = (r₁·(a-λ₂) - r₂·(a-λ₁)) / det
-        //      = (a-λ₁)(a-λ₂)(λ₂-λ₁) / ((a-b)(λ₂-λ₁))
-        //      = (a-λ₁)(a-λ₂) / (a-b)
-        //
-        //   y² = ((b-λ₁)·r₂ - (b-λ₂)·r₁) / det
-        //      = (b-λ₁)(b-λ₂)(λ₁-λ₂) / ((a-b)(λ₂-λ₁))
-        //      = -(b-λ₁)(b-λ₂) / (a-b)
-        //      = (b-λ₁)(b-λ₂) / (b-a)
-
-        let x2 = ((a - lam1) * (a - lam2)) / (a - b);
-        let y2 = ((b - lam1) * (b - lam2)) / (b - a);
-
-        if x2 < 0.0 || y2 < 0.0 {
-            return None;
-        }
-
-        let x = x2.sqrt();
-        let y = y2.sqrt();
-
-        Some([
-            vec2(x, y),   // tr
-            vec2(x, -y),  // br
-            vec2(-x, -y), // bl
-            vec2(-x, y),  // tl
-        ])
+        // Cramer's rule on the linear system in (x², y²); derivation in
+        // `lean/BilliardSpec/Confocal.lean` (`corner_on_both`, `corner_exists`).
+        crate::geom::intersections(l1.a_param, l1.b_param, l1.lambda, l2.lambda)
+            .map(|ps| ps.map(|p| vec2(p.0, p.1)))
     }
 
     /// Sample points on this quadric by casting rays from the origin.
@@ -196,21 +127,8 @@ impl ConfocalQuadric {
     ///
     /// We pick the sign closest to `hint_dir`.
     pub fn velocity_from_caustic(cf: ConfocalParams, p: Vec2, lambda: f32, hint_dir: Vec2) -> Vec2 {
-        let a = cf.a;
-        let b = cf.b;
-        // ∇Q_Λ(p) = (2(b-Λ)x, 2(a-Λ)y)
-        // Tangent (perpendicular, rotated 90° CW): (-(a-Λ)y, (b-Λ)x)
-        let t = vec2(-(a - lambda) * p.y, (b - lambda) * p.x);
-        let t = t.normalize();
-
-        // Two possible directions: ±t
-        // Pick the one closer to hint_dir
-        let hint = hint_dir.normalize();
-        if t.dot(hint) >= 0.0 {
-            t
-        } else {
-            -t
-        }
+        let t = crate::geom::velocity_from_caustic(cf.a, cf.b, (p.x, p.y), lambda, (hint_dir.x, hint_dir.y));
+        vec2(t.0, t.1)
     }
 }
 

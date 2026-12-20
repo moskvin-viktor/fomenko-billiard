@@ -11,7 +11,8 @@ pub struct Preset {
     /// Whether this is a confocal (quadric-based) billiard where we use caustic start points.
     pub is_confocal: bool,
     /// For polyline billiards, a fixed interior starting point.
-    /// For confocal billiards, unused.
+    /// For confocal billiards, unused by the start-point logic, but still kept
+    /// inside the domain (`tests/presets.rs`).
     pub start_center: Vec2,
 }
 
@@ -53,7 +54,8 @@ pub fn all_presets() -> Vec<Preset> {
             domain: domain::confocal_lshape_standard(cf, 0.4, 0.8, 1.4, 2.0, 2.6),
             second_integral_label: "Λ",
             is_confocal: true,
-            start_center: vec2(1.0, 1.5),
+            // Inside the L (chart (λ₁, λ₂) ≈ (0.22, 1.97), in the base leg).
+            start_center: vec2(1.6, 0.5),
         },
         Preset {
             label: "Ellipse (confocal, full)",
