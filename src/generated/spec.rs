@@ -141,3 +141,77 @@ pub fn offline_bound<T: Real>(u: T, e: T, t: T, v1: T, v2: T, p1: T, p2: T) -> T
     ((((T::lit(2.0) * t.abs()) * (v1 * v2).abs()) * (((T::lit(1.0) + e) * (T::lit(1.0) + u).powi(2)) - T::lit(1.0))) + (u * (p1.abs() + p2.abs())))
 }
 
+/// Twice the energy, `2h = |v|² + k(x² + y²)`.
+///
+/// Generated from `BilliardSpec.hEnergy`.
+#[allow(clippy::all)]
+pub fn h_energy<T: Real>(k: T, x: T, y: T, u: T, v: T) -> T {
+    (energy(u, v) + (k * (x.powi(2) + y.powi(2))))
+}
+
+/// The second integral `K = F + k(b x² + a y²)`.
+///
+/// Generated from `BilliardSpec.Kh`.
+#[allow(clippy::all)]
+pub fn k_hooke<T: Real>(a: T, b: T, k: T, x: T, y: T, u: T, v: T) -> T {
+    (f(a, b, x, y, u, v) + (k * ((b * x.powi(2)) + (a * y.powi(2)))))
+}
+
+/// `Φ(λ) = K − H λ − k(a − λ)(b − λ)` with `H = 2h`: the quadratic whose roots
+/// are the caustics.
+///
+/// Generated from `BilliardSpec.Phi`.
+#[allow(clippy::all)]
+pub fn phi<T: Real>(a: T, b: T, k: T, h_cap: T, kv_cap: T, lam: T) -> T {
+    ((kv_cap - (h_cap * lam)) - (k * ((a - lam) * (b - lam))))
+}
+
+/// The quartic `R(λ) = (a − λ)(b − λ)Φ(λ)` of the separated equation.
+///
+/// Generated from `BilliardSpec.Rq`.
+#[allow(clippy::all)]
+pub fn r_quartic<T: Real>(a: T, b: T, k: T, h_cap: T, kv_cap: T, lam: T) -> T {
+    (((a - lam) * (b - lam)) * phi(a, b, k, h_cap, kv_cap, lam))
+}
+
+/// Position after the flight, `x·C + u·S`.
+///
+/// Generated from `BilliardSpec.flowPos`.
+#[allow(clippy::all)]
+pub fn flow_pos<T: Real>(c_cap: T, s_cap: T, x: T, u: T) -> T {
+    ((x * c_cap) + (u * s_cap))
+}
+
+/// Velocity after the flight, `−k·x·S + u·C`.
+///
+/// Generated from `BilliardSpec.flowVel`.
+#[allow(clippy::all)]
+pub fn flow_vel<T: Real>(k: T, c_cap: T, s_cap: T, x: T, u: T) -> T {
+    ((((-k) * x) * s_cap) + (u * c_cap))
+}
+
+/// Coefficients of `Q_μ` along a flight, as a quadratic form in `(C, S)`:
+/// `A`, the `C²` part (`(b − μ)x² + (a − μ)y²`).
+///
+/// Generated from `BilliardSpec.hitA`.
+#[allow(clippy::all)]
+pub fn hit_a<T: Real>(a: T, b: T, mu: T, x: T, y: T) -> T {
+    (((b - mu) * x.powi(2)) + ((a - mu) * y.powi(2)))
+}
+
+/// `B`, half the `CS` coefficient (`(b − μ)xu + (a − μ)yv`).
+///
+/// Generated from `BilliardSpec.hitB`.
+#[allow(clippy::all)]
+pub fn hit_b<T: Real>(a: T, b: T, mu: T, x: T, y: T, u: T, v: T) -> T {
+    ((((b - mu) * x) * u) + (((a - mu) * y) * v))
+}
+
+/// `D`, the `S²` part (`(b − μ)u² + (a − μ)v²`).
+///
+/// Generated from `BilliardSpec.hitD`.
+#[allow(clippy::all)]
+pub fn hit_d<T: Real>(a: T, b: T, mu: T, u: T, v: T) -> T {
+    (((b - mu) * u.powi(2)) + ((a - mu) * v.powi(2)))
+}
+

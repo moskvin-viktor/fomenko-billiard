@@ -34,7 +34,16 @@ def targets : List (Name × String) :=
   , (``BilliardSpec.dirBudget, "dir_budget")
   , (``BilliardSpec.Rounding.e₄, "e4")
   , (``BilliardSpec.Rounding.reflectBound, "reflect_bound")
-  , (``BilliardSpec.Rounding.offlineBound, "offline_bound") ]
+  , (``BilliardSpec.Rounding.offlineBound, "offline_bound")
+  , (``BilliardSpec.hEnergy, "h_energy")
+  , (``BilliardSpec.Kh, "k_hooke")
+  , (``BilliardSpec.Phi, "phi")
+  , (``BilliardSpec.Rq, "r_quartic")
+  , (``BilliardSpec.flowPos, "flow_pos")
+  , (``BilliardSpec.flowVel, "flow_vel")
+  , (``BilliardSpec.hitA, "hit_a")
+  , (``BilliardSpec.hitB, "hit_b")
+  , (``BilliardSpec.hitD, "hit_d") ]
 
 /-- ASCII snake_case for a binder name (`l₁` → `l1`, `Λ` → `big_lambda`, `V` → `v_cap`). -/
 def rustIdent (n : Name) : String :=

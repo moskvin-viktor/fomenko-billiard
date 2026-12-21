@@ -10,3 +10,5 @@ import BilliardSpec.Rounding
 import BilliardSpec.Slider
 import BilliardSpec.Genus
 import BilliardSpec.GenusTheory
+import BilliardSpec.Hooke
+import BilliardSpec.HookeGenus
