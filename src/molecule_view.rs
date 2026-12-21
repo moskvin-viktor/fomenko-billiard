@@ -79,7 +79,16 @@ fn classify_kind(lam: f32, domain: &crate::domain::Domain, cf: &ConfocalParams) 
 
 /// Draw the strip across the view and label the current layer.  Returns the
 /// number of special layers drawn.
-pub fn draw_strip(markers: &[LayerMarker], current_lam: f32, x: f32, y: f32, width: f32) -> usize {
+/// `value_label` names the strip's value in the cursor readout (`Λ`, or
+/// `K/2h` on a Hooke level).
+pub fn draw_strip(
+    markers: &[LayerMarker],
+    current_lam: f32,
+    value_label: &str,
+    x: f32,
+    y: f32,
+    width: f32,
+) -> usize {
     if markers.is_empty() {
         return 0;
     }
@@ -116,7 +125,7 @@ pub fn draw_strip(markers: &[LayerMarker], current_lam: f32, x: f32, y: f32, wid
     if let Some(m) = nearest(markers, current_lam) {
         if m.label != "regular" {
             draw_text(
-                &format!("Λ={:.3}  {}", current_lam, m.label),
+                &format!("{value_label}={:.3}  {}", current_lam, m.label),
                 sx + 8.0,
                 y + 30.0,
                 13.0,

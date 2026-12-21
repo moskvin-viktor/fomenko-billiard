@@ -133,7 +133,7 @@ fn unwrap_near(theta: f32, reference: f32) -> f32 {
 /// was wrong.  Both endpoints' coordinates are single-quadrant for the tables
 /// in this crate; when they straddle quadrants the range test below still
 /// holds because the arc spans monotonically.
-fn on_arc(hit: Vec2, a: Vec2, b: Vec2, curve: &ConfocalQuadric) -> bool {
+pub(crate) fn on_arc(hit: Vec2, a: Vec2, b: Vec2, curve: &ConfocalQuadric) -> bool {
     if curve.is_hyperbola() {
         // Same branch, then y monotone along the branch.
         return curve.branch_sign(hit) == curve.branch_sign(a) && between(hit.y, a.y, b.y);
@@ -245,7 +245,10 @@ impl Domain {
         best
     }
 
-    pub fn reflect(&self, p: Vec2, dir: Vec2, segment_idx: usize) -> Vec2 {
+    /// Whether `p` is (within float roundoff of) a right-angle corner of the
+    /// boundary, where `reflect` retro-reflects (`-dir`): the composition of
+    /// the mirrors in two perpendicular walls. Shared with `hooke::trace`.
+    pub fn at_right_angle_corner(&self, p: Vec2) -> bool {
         // π/2 corner handling. Pair segment `i` with segment `i+1` (wrapping
         // around) so the vertex closing the loop — between the last and
         // first segments — is included; a `windows(2)` walk drops it, which
@@ -279,11 +282,15 @@ impl Domain {
         let eps = 1e-6;
         for (corner, angle) in &corners {
             if p.distance(*corner) < eps {
-                if (*angle - std::f32::consts::PI / 2.0).abs() < 0.1 {
-                    return -dir;
-                }
-                break;
+                return (*angle - std::f32::consts::PI / 2.0).abs() < 0.1;
             }
+        }
+        false
+    }
+
+    pub fn reflect(&self, p: Vec2, dir: Vec2, segment_idx: usize) -> Vec2 {
+        if self.at_right_angle_corner(p) {
+            return -dir;
         }
         self.segments[segment_idx].reflect(p, dir)
     }

@@ -140,23 +140,31 @@ pub fn draw_boundary(cache: &CachedDomain, w: f32, h: f32) {
     }
 }
 
-pub fn draw_trajectory(segs: &[(Vec2, Vec2)], cam: &Camera, w: f32, h: f32) {
-    let n = segs.len();
+/// Draw a trajectory given as one polyline per flight (straight flights are
+/// two points). Bounce markers sit at the flight ends, every third bounce.
+pub fn draw_trajectory(flights: &[Vec<Vec2>], cam: &Camera, w: f32, h: f32) {
+    let n = flights.len();
     if n == 0 {
         return;
     }
-    for (i, &(a, b)) in segs.iter().enumerate() {
+    for (i, pts) in flights.iter().enumerate() {
         let t = i as f32 / n as f32;
-        let hue = 30.0 + t * 200.0;
-        let sa = cam.world_to_screen(a, w, h);
-        let sb = cam.world_to_screen(b, w, h);
-        draw_line(sa.x, sa.y, sb.x, sb.y, 1.8, hsl_to_rgb(hue, 0.85, 0.55));
+        let col = hsl_to_rgb(30.0 + t * 200.0, 0.85, 0.55);
+        draw_polyline(pts, 1.8, col, cam, w, h);
     }
-    for (i, &(_, b)) in segs.iter().enumerate().step_by(3) {
+    for (i, pts) in flights.iter().enumerate().step_by(3) {
+        let Some(&b) = pts.last() else { continue };
         let t = i as f32 / n as f32;
-        let hue = 30.0 + t * 200.0;
         let sb = cam.world_to_screen(b, w, h);
-        draw_circle(sb.x, sb.y, 2.5 + (1.0 - t) * 2.0, hsl_to_rgb(hue, 0.8, 0.7));
+        draw_circle(sb.x, sb.y, 2.5 + (1.0 - t) * 2.0, hsl_to_rgb(30.0 + t * 200.0, 0.8, 0.7));
+    }
+}
+
+fn draw_polyline(pts: &[Vec2], thickness: f32, col: Color, cam: &Camera, w: f32, h: f32) {
+    for seg in pts.windows(2) {
+        let sa = cam.world_to_screen(seg[0], w, h);
+        let sb = cam.world_to_screen(seg[1], w, h);
+        draw_line(sa.x, sa.y, sb.x, sb.y, thickness, col);
     }
 }
 
@@ -220,12 +228,13 @@ pub fn draw_start_arrow(center: Vec2, angle: f32, cam: &Camera, w: f32, h: f32) 
 /// Draw the first `n_bounces` segments of a trajectory bold red on the
 /// billiard, so one can see exactly where each torus's orbit lives on the
 /// domain itself.
-pub fn draw_trajectory_red(segs: &[(Vec2, Vec2)], n_bounces: usize, cam: &Camera, w: f32, h: f32) {
-    for &(a, b) in segs.iter().take(n_bounces) {
-        let sa = cam.world_to_screen(a, w, h);
-        let sb = cam.world_to_screen(b, w, h);
-        draw_line(sa.x, sa.y, sb.x, sb.y, 3.0, RED);
-        draw_circle(sa.x, sa.y, 3.5, RED);
+pub fn draw_trajectory_red(flights: &[Vec<Vec2>], n_bounces: usize, cam: &Camera, w: f32, h: f32) {
+    for pts in flights.iter().take(n_bounces) {
+        draw_polyline(pts, 3.0, RED, cam, w, h);
+        if let Some(&a) = pts.first() {
+            let sa = cam.world_to_screen(a, w, h);
+            draw_circle(sa.x, sa.y, 3.5, RED);
+        }
     }
 }
 
