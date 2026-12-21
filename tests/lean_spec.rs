@@ -1454,3 +1454,604 @@ mod exact_spec {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// BilliardSpec/Hooke.lean, BilliardSpec/HookeGenus.lean
+// ---------------------------------------------------------------------------
+mod hooke_spec {
+    use super::*;
+    use billiards::geom;
+    use billiards::hooke::{self, Flight};
+
+    const KS: [f64; 5] = [0.9, 0.25, 1e-12, -0.2, -0.7];
+
+    fn ab() -> (f64, f64) {
+        (cf().a as f64, cf().b as f64)
+    }
+
+    fn h2(k: f64, p: (f64, f64), v: (f64, f64)) -> f64 {
+        spec::h_energy(k, p.0, p.1, v.0, v.1)
+    }
+
+    fn kh(k: f64, p: (f64, f64), v: (f64, f64)) -> f64 {
+        let (a, b) = ab();
+        spec::k_hooke(a, b, k, p.0, p.1, v.0, v.1)
+    }
+
+    fn rel(x: f64, y: f64) -> f64 {
+        (x - y).abs() / (1.0 + x.abs().max(y.abs()))
+    }
+
+    fn state(rng: &mut Rng) -> ((f64, f64), (f64, f64)) {
+        let p = (rng.range(-1.5, 1.5) as f64, rng.range(-0.9, 0.9) as f64);
+        let v = (rng.range(-2.0, 2.0) as f64, rng.range(-2.0, 2.0) as f64);
+        (p, v)
+    }
+
+    /// `Propagator.wronskian`, `hasDerivAt_pos`, `hasDerivAt_vel`, `harmonic`,
+    /// `hyperbolic`, `free`: `C² + kS² = 1`, `ẋ = u(t)`, `u̇ = −k x(t)`.
+    #[test]
+    fn flights_solve_newton() {
+        let mut rng = Rng::new(31);
+        for &k in &KS {
+            let fl = Flight::new(k);
+            for _ in 0..200 {
+                let (p, v) = state(&mut rng);
+                let t = rng.range(0.0, 3.0) as f64;
+                let (c, s) = fl.propagator(t);
+                assert!(rel(c * c + fl.k() * s * s, 1.0) < 1e-12, "wronskian k={k} t={t}");
+                let hstep = 1e-5;
+                let (pm, vm) = fl.advance(p, v, t - hstep);
+                let (pp, vp) = fl.advance(p, v, t + hstep);
+                let (p0, v0) = fl.advance(p, v, t);
+                for (d, want) in [
+                    ((pp.0 - pm.0) / (2.0 * hstep), v0.0),
+                    ((pp.1 - pm.1) / (2.0 * hstep), v0.1),
+                    ((vp.0 - vm.0) / (2.0 * hstep), -fl.k() * p0.0),
+                    ((vp.1 - vm.1) / (2.0 * hstep), -fl.k() * p0.1),
+                ] {
+                    assert!((d - want).abs() < 1e-5 * (1.0 + want.abs()), "k={k}: {d} vs {want}");
+                }
+            }
+        }
+    }
+
+    /// `hEnergy_flow`, `Kh_flow`: a flight keeps `2h` and `K`.
+    #[test]
+    fn flight_conserves_integrals() {
+        let mut rng = Rng::new(32);
+        for &k in &KS {
+            let fl = Flight::new(k);
+            for _ in 0..500 {
+                let (p, v) = state(&mut rng);
+                let (q, w) = fl.advance(p, v, rng.range(0.0, 2.0) as f64);
+                assert!(rel(h2(k, q, w), h2(k, p, v)) < 1e-10, "2h, k={k}");
+                assert!(rel(kh(k, q, w), kh(k, p, v)) < 1e-10, "K, k={k}");
+            }
+        }
+    }
+
+    /// `Q_along_hooke` (+ the closed-form solver): every reported hit lies on
+    /// its wall, and sampling `Q` along the flight finds no earlier crossing.
+    #[test]
+    fn wall_hits_are_on_the_wall_and_first() {
+        let (a, b) = ab();
+        let mut rng = Rng::new(33);
+        let dom = domain::confocal_ellipse(cf(), 0.0);
+        for &k in &KS {
+            let fl = Flight::new(k);
+            let mut hits = 0;
+            for _ in 0..300 {
+                let (p, v) = state(&mut rng);
+                if spec::q(a, b, 0.0, p.0, p.1) >= -1e-3 {
+                    continue; // start strictly inside
+                }
+                let best = dom
+                    .segments
+                    .iter()
+                    .filter_map(|s| hooke::segment_hit(s, fl, p, v))
+                    .min_by(|x, y| x.t.total_cmp(&y.t));
+                let Some(hooke::Hit { t, p: hp, .. }) = best else {
+                    // Only a harmonic orbit may miss: then it stays inside.
+                    assert!(matches!(fl, Flight::Harmonic { .. }), "k={k}: no hit");
+                    let per = fl.period().unwrap();
+                    for i in 0..=400 {
+                        let (q, _) = fl.advance(p, v, per * i as f64 / 400.0);
+                        assert!(spec::q(a, b, 0.0, q.0, q.1) < 1e-9, "k={k}: missed wall");
+                    }
+                    continue;
+                };
+                hits += 1;
+                assert!(spec::q(a, b, 0.0, hp.0, hp.1).abs() < 1e-9, "k={k}: hit off wall");
+                for i in 1..400 {
+                    let (q, _) = fl.advance(p, v, t * i as f64 / 400.0);
+                    assert!(spec::q(a, b, 0.0, q.0, q.1) < 1e-9, "k={k}: earlier crossing");
+                }
+            }
+            assert!(hits > 50, "k={k}: only {hits} hits");
+        }
+    }
+
+    /// `hooke_discriminant`, `hooke_tangent_iff`: at a root `μ` of `Φ`, the
+    /// flight touches `Q_μ` (double root): `Q_μ` along the orbit has a zero
+    /// maximum or minimum, never a sign change.
+    #[test]
+    fn caustics_are_roots_of_phi() {
+        let (a, b) = ab();
+        let mut rng = Rng::new(34);
+        let mut checked = 0;
+        for &k in &[0.9, 0.25, -0.3] {
+            let fl = Flight::new(k);
+            for _ in 0..300 {
+                let (p, v) = state(&mut rng);
+                let (hh, kk) = (h2(k, p, v), kh(k, p, v));
+                // Φ(μ) = −kμ² + (k(a+b) − H)μ + (K − kab)
+                let (qa, qb, qc) = (-k, k * (a + b) - hh, kk - k * a * b);
+                let disc = qb * qb - 4.0 * qa * qc;
+                if disc <= 0.0 {
+                    continue;
+                }
+                for mu in [(-qb + disc.sqrt()) / (2.0 * qa), (-qb - disc.sqrt()) / (2.0 * qa)] {
+                    if (mu - a).abs() < 1e-2 || (mu - b).abs() < 1e-2 || mu > a {
+                        continue;
+                    }
+                    let phi = spec::phi(a, b, k, hh, kk, mu);
+                    assert!(phi.abs() < 1e-8 * (1.0 + kk.abs() + hh.abs()), "Φ(μ) = {phi}");
+                    // Identity: B² − (A − E)(D − kE) = (a−μ)(b−μ)Φ(μ) = 0.
+                    let e = (a - mu) * (b - mu);
+                    let dsc = spec::hit_b(a, b, mu, p.0, p.1, v.0, v.1).powi(2)
+                        - (spec::hit_a(a, b, mu, p.0, p.1) - e)
+                            * (spec::hit_d(a, b, mu, v.0, v.1) - k * e);
+                    assert!(dsc.abs() < 1e-8 * (1.0 + e.abs()) * (1.0 + kk.abs() + hh.abs()));
+                    // Q_μ along the flight keeps one sign.
+                    let span = fl.period().unwrap_or(2.0);
+                    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+                    for i in 0..=2000 {
+                        let (q, _) = fl.advance(p, v, span * i as f64 / 2000.0);
+                        let val = spec::q(a, b, mu, q.0, q.1);
+                        lo = lo.min(val);
+                        hi = hi.max(val);
+                    }
+                    let scale = 1.0 + hi.abs().max(lo.abs());
+                    assert!(lo > -1e-6 * scale || hi < 1e-6 * scale, "k={k} μ={mu}: [{lo}, {hi}]");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 100, "only {checked} caustics checked");
+    }
+
+    fn start_inside(dom: &domain::Domain, rng: &mut Rng) -> Option<(Vec2, Vec2)> {
+        let (mut lo, mut hi) = (vec2(f32::MAX, f32::MAX), vec2(f32::MIN, f32::MIN));
+        for q in dom.sample_boundary(32) {
+            lo = lo.min(q);
+            hi = hi.max(q);
+        }
+        for _ in 0..200 {
+            let p = vec2(rng.range(lo.x, hi.x), rng.range(lo.y, hi.y));
+            if dom.contains(p) {
+                let ang = rng.range(0.0, std::f32::consts::TAU);
+                let s = rng.range(0.5, 2.0);
+                return Some((p, s * vec2(ang.cos(), ang.sin())));
+            }
+        }
+        None
+    }
+
+    /// `hooke_integrals_conserved` (with `Kh_reflect`, `hEnergy_reflect`): on
+    /// every confocal preset — quadrilaterals and the L — a real
+    /// `hooke::trace` keeps `2h` and `K` at every bounce, for both signs of `k`.
+    #[test]
+    fn trace_conserves_h_and_k_on_every_confocal_preset() {
+        let mut rng = Rng::new(35);
+        for preset in billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal) {
+            let dom = &preset.domain;
+            let mut bounces = 0;
+            for &k in &[0.8f32, 0.2, -0.4] {
+                for _ in 0..10 {
+                    let (p0, v0) = start_inside(dom, &mut rng).expect("start inside");
+                    let arcs = hooke::trace(dom, p0, v0, k, 200);
+                    assert!(!arcs.is_empty(), "{}: empty trace", preset.label);
+                    bounces += arcs.len() - 1;
+                    let (h0, k0) = (h2(k as f64, arcs[0].p, arcs[0].v), kh(k as f64, arcs[0].p, arcs[0].v));
+                    for (i, arc) in arcs.iter().enumerate() {
+                        assert!(rel(h2(k as f64, arc.p, arc.v), h0) < 1e-9, "{}: 2h at bounce {i}", preset.label);
+                        assert!(rel(kh(k as f64, arc.p, arc.v), k0) < 1e-9, "{}: K at bounce {i}", preset.label);
+                    }
+                }
+            }
+            assert!(bounces > 1000, "{}: only {bounces} bounces", preset.label);
+        }
+    }
+
+    /// `accessible_hooke_elliptic`, `accessible_hooke_hyperbolic`: along a
+    /// trace, `Φ(λ₁) ≥ 0` and `Φ(λ₂) ≤ 0` (L-shape included).
+    #[test]
+    fn trace_stays_in_accessible_region() {
+        let (a, b) = ab();
+        let mut rng = Rng::new(36);
+        for preset in billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal) {
+            let dom = &preset.domain;
+            for &k in &[0.8f32, -0.4] {
+                let (p0, v0) = start_inside(dom, &mut rng).unwrap();
+                let arcs = hooke::trace(dom, p0, v0, k, 60);
+                let (hh, kk) = (h2(k as f64, arcs[0].p, arcs[0].v), kh(k as f64, arcs[0].p, arcs[0].v));
+                let tol = 1e-6 * (1.0 + hh.abs() + kk.abs());
+                for arc in &arcs {
+                    for i in 0..=20 {
+                        let (q, _) = arc.flight.advance(arc.p, arc.v, arc.t * i as f64 / 20.0);
+                        let (l1, l2) = geom::confocal_coords(a, b, q.0, q.1);
+                        if l1 < b - 1e-6 {
+                            assert!(spec::phi(a, b, k as f64, hh, kk, l1) > -tol, "{}: Φ(λ₁) < 0", preset.label);
+                        }
+                        if l2 > b + 1e-6 && l2 < a - 1e-6 {
+                            assert!(spec::phi(a, b, k as f64, hh, kk, l2) < tol, "{}: Φ(λ₂) > 0", preset.label);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `chart_speed_sq_hooke`, `lamDot_sq_hooke`: `(λ₁ − λ₂)² λ̇ᵢ² = 4R(λᵢ)`,
+    /// `λ̇` by finite differences along the real flight.
+    #[test]
+    fn separated_equation_along_flights() {
+        let (a, b) = ab();
+        let mut rng = Rng::new(37);
+        let mut n = 0;
+        for &k in &[0.9, -0.5] {
+            let fl = Flight::new(k);
+            for _ in 0..400 {
+                let (p, v) = state(&mut rng);
+                let t = rng.range(0.0, 1.0) as f64;
+                let (q, w) = fl.advance(p, v, t);
+                let (l1, l2) = geom::confocal_coords(a, b, q.0, q.1);
+                if (l2 - l1) < 0.05 || (l1 - b).abs() < 0.05 || (l2 - b).abs() < 0.05 || (a - l2) < 0.05 {
+                    continue; // folds and foci: λ is not smooth there
+                }
+                let hs = 1e-6;
+                let (qp, _) = fl.advance(p, v, t + hs);
+                let (qm, _) = fl.advance(p, v, t - hs);
+                let (p1, p2) = geom::confocal_coords(a, b, qp.0, qp.1);
+                let (m1, m2) = geom::confocal_coords(a, b, qm.0, qm.1);
+                let (hh, kk) = (h2(k, q, w), kh(k, q, w));
+                for (lam, other, d) in [(l1, l2, (p1 - m1) / (2.0 * hs)), (l2, l1, (p2 - m2) / (2.0 * hs))] {
+                    let lhs = (lam - other).powi(2) * d * d;
+                    let rhs = 4.0 * spec::r_quartic(a, b, k, hh, kk, lam);
+                    assert!((lhs - rhs).abs() < 1e-5 * (1.0 + rhs.abs()), "k={k}: {lhs} vs {rhs}");
+                }
+                n += 1;
+            }
+        }
+        assert!(n > 200, "only {n} points");
+    }
+
+    /// `hooke_k_zero`: with `k = 0` the Hooke trace is the free billiard —
+    /// the same bounce points as `Domain::trace`.
+    #[test]
+    fn k_zero_is_the_free_trace() {
+        let mut rng = Rng::new(38);
+        for preset in billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal) {
+            let dom = &preset.domain;
+            let (p0, v0) = start_inside(dom, &mut rng).unwrap();
+            let free = dom.trace(p0, v0, 8);
+            let arcs = hooke::trace(dom, p0, v0, 0.0, 8);
+            for (i, (arc, (_, hit))) in arcs.iter().zip(&free).enumerate() {
+                let (e, _) = arc.end();
+                let d = vec2(e.0 as f32, e.1 as f32).distance(*hit);
+                assert!(d < 2e-3 * (1 + i) as f32, "{}: bounce {i} off by {d}", preset.label);
+            }
+        }
+    }
+
+    /// `reflex_inter_box`, `genus_inter_box`, `box_component`: Rust's
+    /// `molecule::grid::topology` on (random mask) ∩ (box) gives genus
+    /// `1 + #reflex corners of the mask strictly inside the box`, and two
+    /// boxes with a gap give two components.
+    #[test]
+    fn genus_of_table_cut_by_box() {
+        use billiards::molecule::{topology, Grid};
+        let mut rng = Rng::new(39);
+        let reflex = |m: &Vec<Vec<bool>>, vi: usize, vj: usize| {
+            let get = |i: usize, j: usize| m.get(i).and_then(|r| r.get(j)).copied().unwrap_or(false);
+            if vi == 0 || vj == 0 {
+                return false;
+            }
+            [get(vi - 1, vj - 1), get(vi, vj - 1), get(vi - 1, vj), get(vi, vj)]
+                .iter()
+                .filter(|&&c| c)
+                .count()
+                == 3
+        };
+        let grid = |m: &Vec<Vec<bool>>| Grid {
+            xs: (0..=m.len()).map(|i| i as f32).collect(),
+            ys: (0..=m[0].len()).map(|j| j as f32).collect(),
+            inside: m.clone(),
+        };
+        let mut checked = 0;
+        for _ in 0..400 {
+            let (nx, ny) = (5usize, 6usize);
+            // An "L" of random arm lengths: full rectangle minus a corner block.
+            let (ci, cj) = ((rng.range(1.0, 4.0)) as usize, (rng.range(1.0, 5.0)) as usize);
+            let s: Vec<Vec<bool>> = (0..nx).map(|i| (0..ny).map(|j| i < ci || j < cj).collect()).collect();
+            let i0 = rng.range(0.0, 3.0) as usize;
+            let i1 = (i0 + 1 + rng.range(0.0, 4.0) as usize).min(nx);
+            let j0 = rng.range(0.0, 2.0) as usize;
+            let j1 = (j0 + 1 + rng.range(0.0, 2.0) as usize).min(ny);
+            let j2 = (j1 + 1).min(ny);
+            let j3 = (j2 + rng.range(0.0, 3.0) as usize).min(ny);
+            let in_box = |i: usize, j: usize, lo: usize, hi: usize| i >= i0 && i < i1 && j >= lo && j < hi;
+            let one: Vec<Vec<bool>> = (0..nx)
+                .map(|i| (0..ny).map(|j| s[i][j] && in_box(i, j, j0, j1)).collect())
+                .collect();
+            let count_inside = |lo: usize, hi: usize| {
+                (0..=nx)
+                    .flat_map(|vi| (0..=ny).map(move |vj| (vi, vj)))
+                    .filter(|&(vi, vj)| reflex(&s, vi, vj) && i0 < vi && vi < i1 && lo < vj && vj < hi)
+                    .count() as u32
+            };
+            let t = topology(&grid(&one));
+            if t.empty {
+                continue;
+            }
+            assert_eq!(t.genus, vec![1 + count_inside(j0, j1)], "box [{i0},{i1})×[{j0},{j1}), corner ({ci},{cj})");
+            // Two boxes with a gap: one surface per box.
+            if j3 > j2 {
+                let two: Vec<Vec<bool>> = (0..nx)
+                    .map(|i| (0..ny).map(|j| s[i][j] && (in_box(i, j, j0, j1) || in_box(i, j, j2, j3))).collect())
+                    .collect();
+                let t2 = topology(&grid(&two));
+                let second = (i0..i1).any(|i| (j2..j3).any(|j| s[i][j]));
+                let mut want = vec![1 + count_inside(j0, j1)];
+                if second {
+                    want.push(1 + count_inside(j2, j3));
+                }
+                let mut got = t2.genus.clone();
+                got.sort();
+                want.sort();
+                assert_eq!(got, want, "two boxes");
+            }
+            checked += 1;
+        }
+        assert!(checked > 200);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hooke levels: start points, torus angles, molecule (`hooke_level`)
+// ---------------------------------------------------------------------------
+mod hooke_level_spec {
+    use super::*;
+    use billiards::hooke_level::{self, Chart, HookeView, Level, LevelInfo};
+    use std::f64::consts::{PI, TAU};
+
+    fn confocal_presets() -> Vec<billiards::presets::Preset> {
+        billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal).collect()
+    }
+
+    /// A regular `s` for `(preset, k)`: the middle of the widest gap between
+    /// critical values whose level is non-empty.
+    fn regular_levels(dom: &domain::Domain, chart: &Chart, k: f32) -> Vec<f32> {
+        regular_levels_at(chart, k, hooke_level::energy_for(dom, k))
+    }
+
+    fn regular_levels_at(chart: &Chart, k: f32, h2: f64) -> Vec<f32> {
+        let m = hooke_level::markers(chart, k, h2);
+        m.windows(2)
+            .filter(|w| w[0].label == "regular" || w[1].label == "regular")
+            .map(|w| 0.5 * (w[0].lam + w[1].lam))
+            .collect()
+    }
+
+    /// `hooke_level_iff`, `fiber_signs_hooke`: every start velocity is on the
+    /// level — its `2h` and `K` are the level's.
+    #[test]
+    fn starts_are_on_the_level() {
+        let mut n = 0;
+        for p in confocal_presets() {
+            let chart = Chart::of_domain(&p.domain).unwrap();
+            for (k, scale) in [(0.6f32, 1.0), (-0.4, 1.0), (0.6, 0.4), (1.5, 0.3)] {
+                let h2 = scale * hooke_level::energy_for(&p.domain, k);
+                for s in regular_levels_at(&chart, k, h2) {
+                    let info = LevelInfo::new(&chart, Level::new(&chart, k as f64, h2, s as f64));
+                    for (_, list) in hooke_level::starts_by_surface(&p.domain, &info, 4) {
+                        for (q, v) in list {
+                            let (x, y, u, w) = (q.x as f64, q.y as f64, v.x as f64, v.y as f64);
+                            let (a, b) = (chart.a, chart.b);
+                            let hh = spec::h_energy(k as f64, x, y, u, w);
+                            let kk = spec::k_hooke(a, b, k as f64, x, y, u, w);
+                            assert!((hh - h2).abs() < 1e-4 * h2, "{}: 2h {hh} vs {h2}", p.label);
+                            assert!((kk - s as f64 * h2).abs() < 1e-3 * (1.0 + kk.abs()), "{}: K", p.label);
+                            n += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(n > 200, "only {n} starts");
+    }
+
+    /// `lamDot_sq_hooke` integrated: along a real trace both torus angles are
+    /// continuous (through walls, caustics and the folds of the chart) and
+    /// advance *linearly* in `τ = ∫ dt/|λ₁ − λ₂|` — the orbit is a straight
+    /// line on the torus.
+    #[test]
+    fn torus_angles_are_straight_lines() {
+        let mut checked = 0;
+        for p in confocal_presets() {
+            let chart = Chart::of_domain(&p.domain).unwrap();
+            for (k, scale) in [(0.6f32, 1.0), (0.15, 1.0), (-0.4, 1.0), (0.6, 0.4), (1.5, 0.3)] {
+                let h2 = scale * hooke_level::energy_for(&p.domain, k);
+                for s in regular_levels_at(&chart, k, h2).into_iter().step_by(3) {
+                    let info = LevelInfo::new(&chart, Level::new(&chart, k as f64, h2, s as f64));
+                    for (_, list) in hooke_level::starts_by_surface(&p.domain, &info, 1) {
+                        let (q0, v0) = list[0];
+                        if info.angles(q0.x as f64, q0.y as f64, v0.x as f64, v0.y as f64).is_none() {
+                            continue; // genus ≥ 2: no torus
+                        }
+                        let arcs = billiards::hooke::trace(&p.domain, q0, v0, k, 25);
+                        let (mut tau, mut prev): (f64, Option<(f64, f64)>) = (0.0, None);
+                        let (mut un1, mut un2) = (0.0, 0.0);
+                        let mut samples: Vec<(f64, f64, f64)> = Vec::new();
+                        for arc in &arcs {
+                            let m = 400;
+                            for i in 0..m {
+                                let dt = arc.t / m as f64;
+                                let (q, w) = arc.flight.advance(arc.p, arc.v, dt * (i as f64 + 0.5));
+                                let (l1, l2) = hooke_level::chart_point(&info.level, q.0, q.1);
+                                let Some((t1, t2)) = info.angles(q.0, q.1, w.0, w.1) else {
+                                    panic!("{}: k={k} s={s}: trace left the torus family at λ=({l1},{l2}) roots={:?} xs={:?} ys={:?} inside={:?} phi=({},{})", p.label, info.level.roots(), info.grid.xs, info.grid.ys, info.grid.inside, info.level.phi(l1), info.level.phi(l2));
+                                };
+                                if let Some((p1, p2)) = prev {
+                                    let d = |a: f64, b: f64| (a - b + PI).rem_euclid(TAU) - PI;
+                                    let (d1, d2) = (d(t1, p1), d(t2, p2));
+                                    assert!(d1.abs() < 0.35 && d2.abs() < 0.35,
+                                        "{}: k={k} s={s}: angle jump ({d1:.3}, {d2:.3}) at {q:?}", p.label);
+                                    un1 += d1;
+                                    un2 += d2;
+                                }
+                                prev = Some((t1, t2));
+                                samples.push((tau, un1, un2));
+                                tau += dt / (l2 - l1).abs().max(1e-9);
+                            }
+                        }
+                        // Least-squares line through each angle; residual small.
+                        for col in [1usize, 2] {
+                            let n = samples.len() as f64;
+                            let pick = |s: &(f64, f64, f64)| if col == 1 { s.1 } else { s.2 };
+                            let (mt, my) = (samples.iter().map(|s| s.0).sum::<f64>() / n, samples.iter().map(pick).sum::<f64>() / n);
+                            let sxy: f64 = samples.iter().map(|s| (s.0 - mt) * (pick(s) - my)).sum();
+                            let sxx: f64 = samples.iter().map(|s| (s.0 - mt).powi(2)).sum();
+                            let slope = sxy / sxx;
+                            let worst = samples.iter().map(|s| (pick(s) - my - slope * (s.0 - mt)).abs()).fold(0.0, f64::max);
+                            assert!(worst < 0.15, "{}: k={k} s={s}: θ{col} off its line by {worst:.3}", p.label);
+                        }
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 20, "only {checked} tori checked");
+    }
+
+    /// `hooke_k_zero`: for small `k` the number of tori on a regular level is
+    /// the free billiard's (`TorusRegime::n_tori`) at `Λ = s`.
+    #[test]
+    fn small_k_counts_match_the_free_billiard() {
+        for p in confocal_presets() {
+            let Some(st) = billiards::confocal::ConfocalStructure::of_domain(&p.domain) else { continue };
+            if !(st.is_quadrilateral || st.is_full_ellipse) {
+                continue;
+            }
+            let chart = Chart::of_domain(&p.domain).unwrap();
+            for s in regular_levels(&p.domain, &chart, 1e-4) {
+                let v = HookeView::build(&p.domain, &chart, 1e-4, hooke_level::energy_for(&p.domain, 1e-4), s, false, None);
+                assert_eq!(v.surfaces.len() as u32, st.regime(s).n_tori(), "{}: s={s}", p.label);
+                assert!(v.surfaces.iter().all(|&g| g == 1));
+                assert_eq!(v.starts.len(), v.surfaces.len(), "{}: one start per torus", p.label);
+            }
+        }
+    }
+
+    /// `genus_inter_box`, `Phi_zero_iff_line`: on the L the strip has genus
+    /// jumps for every `k`, and the double torus appears between them.
+    #[test]
+    fn l_shape_has_genus_jumps_with_a_potential() {
+        let p = confocal_presets().into_iter().find(|p| p.label.starts_with("L-shape")).unwrap();
+        let chart = Chart::of_domain(&p.domain).unwrap();
+        for &k in &[0.5f32, -0.3] {
+            let m = hooke_level::markers(&chart, k, hooke_level::energy_for(&p.domain, k));
+            assert!(m.iter().any(|m| m.label == "genus jump"), "k={k}: no genus jump");
+            let genus2 = regular_levels(&p.domain, &chart, k)
+                .into_iter()
+                .any(|s| HookeView::build(&p.domain, &chart, k, hooke_level::energy_for(&p.domain, k), s, false, None).surfaces.contains(&2));
+            assert!(genus2, "k={k}: no genus-2 level");
+        }
+    }
+
+    /// Walls and caustics on the torus: a wall or caustic is an end of a
+    /// libration, where that coordinate's phase is `0` (lower end) or `π`
+    /// (upper end) — so every boundary point lies on a `θ = 0` or `θ = π`
+    /// circle of one of the two angles.
+    #[test]
+    fn boundary_points_lie_on_end_circles() {
+        let mut n = 0;
+        for p in confocal_presets() {
+            let chart = Chart::of_domain(&p.domain).unwrap();
+            if !chart.symmetric {
+                continue;
+            }
+            for &k in &[0.6f32, -0.4] {
+                for s in regular_levels(&p.domain, &chart, k).into_iter().step_by(4) {
+                    let v = HookeView::build(&p.domain, &chart, k, hooke_level::energy_for(&p.domain, k), s, true, None);
+                    for (pt, _) in &v.boundary {
+                        let off = |t: f32| {
+                            let t = t.rem_euclid(std::f32::consts::TAU);
+                            t.min((t - std::f32::consts::PI).abs()).min(std::f32::consts::TAU - t)
+                        };
+                        let d = off(pt.theta1).min(off(pt.theta2));
+                        assert!(d < 0.05, "{}: k={k} s={s}: boundary point off end circles by {d}", p.label);
+                        n += 1;
+                    }
+                }
+            }
+        }
+        assert!(n > 1000, "only {n} boundary points");
+    }
+
+    /// The flat picture of the L (`genus_inter_box`): on a genus-2 level the
+    /// geometry has one pinch (the reflex corner), a handle beyond the split
+    /// with positive depth and thickness, and every trajectory point lies in
+    /// the spine or over the handle's attach band — the shape
+    /// `pseudo::unified_embed` draws.
+    #[test]
+    fn l_flat_surface_has_spine_and_handle() {
+        let p = confocal_presets().into_iter().find(|p| p.label.starts_with("L-shape")).unwrap();
+        let chart = Chart::of_domain(&p.domain).unwrap();
+        let k = 0.5f32;
+        let mut seen = false;
+        for s in regular_levels(&p.domain, &chart, k) {
+            let v = HookeView::build(&p.domain, &chart, k, hooke_level::energy_for(&p.domain, k), s, true, None);
+            let f = v.flat.expect("L levels draw the flat surface");
+            let g = &f.geo;
+            if !v.surfaces.contains(&2) {
+                assert!(g.d1 == 0.0 && g.d2 == 0.0 && g.pinch.is_empty(), "torus level with a handle");
+                continue;
+            }
+            seen = true;
+            assert_eq!(g.pinch.len(), 1);
+            assert!(g.d1 > 0.0 && g.d2 > 0.0);
+            let tol = 1e-3 * (g.u1_extent + g.u2_extent);
+            for q in f.trajectories.iter().flatten() {
+                assert!(q.u1 >= g.origin.0 - tol && q.u1 <= g.origin.0 + g.u1_extent + tol);
+                assert!(q.u2 >= g.origin.1 - tol && q.u2 <= g.origin.1 + g.u2_extent + tol);
+                if q.u1 > g.split + tol {
+                    assert!(q.u2 >= g.attach.0 - tol && q.u2 <= g.attach.1 + tol, "handle point off its band");
+                }
+            }
+            assert!(!f.boundary.is_empty());
+        }
+        assert!(seen, "no genus-2 level");
+    }
+
+    /// The tube factor is 0 on a degenerate level, 1 mid-band, and continuous.
+    #[test]
+    fn collapse_factor_vanishes_at_degenerations() {
+        for p in confocal_presets() {
+            let chart = Chart::of_domain(&p.domain).unwrap();
+            let m = hooke_level::markers(&chart, 0.5, hooke_level::energy_for(&p.domain, 0.5));
+            for c in m.iter().filter(|m| matches!(m.label, "birth" | "death" | "split/merge")) {
+                assert!(hooke_level::collapse(&m, c.lam).0 < 1e-6, "{}: {}", p.label, c.label);
+            }
+            let (lo, hi) = (m.first().unwrap().lam, m.last().unwrap().lam);
+            let mut prev = hooke_level::collapse(&m, lo).0;
+            // Fine steps: a narrow band (e.g. birth → split) is steep but continuous.
+            for i in 1..=20000 {
+                let f = hooke_level::collapse(&m, lo + (hi - lo) * i as f32 / 20000.0).0;
+                assert!((f - prev).abs() < 0.05, "{}: jump in tube factor", p.label);
+                prev = f;
+            }
+        }
+    }
+}

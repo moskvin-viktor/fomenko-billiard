@@ -22,6 +22,9 @@ Read in this order:
    degenerations are classical Fomenko atoms and which are genus-changing
    stratum-boundary events, and how the whole sweep assembles into a Reeb
    graph.
+5. [`hooke_potential.md`](hooke_potential.md) — the same tables with a
+   Hooke (spring) potential: why they stay integrable, the two caustics, the
+   tori and genus jumps, and how the app shows the potential.
 
 The core statements are formalized in Lean 4 / Mathlib under
 [`lean/`](../../lean/README.md) (confocal geometry, conservation of `Λ`, the

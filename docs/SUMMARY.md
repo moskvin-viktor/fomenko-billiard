@@ -9,6 +9,7 @@
 - [Liouville Tori](math/liouville_tori.md)
 - [Pseudo-Integrable Genus](math/pseudo_integrable_genus.md)
 - [Bifurcations & Fomenko Atoms](math/bifurcation_atoms.md)
+- [Hooke Potential](math/hooke_potential.md)
 - [References](math/references.md)
 
 # Implementation

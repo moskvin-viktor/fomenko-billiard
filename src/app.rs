@@ -18,6 +18,14 @@ const KEY_STEP: f32 = 0.05;
 // Λ swept per second during animation.
 const ANIM_SPEED: f32 = 0.4;
 
+// Hooke spring constant `k` change per `=` / `-` press, and its range.
+const HOOKE_STEP: f32 = 0.1;
+const HOOKE_RANGE: (f32, f32) = (-1.0, 3.0);
+
+// Energy scale factor per `,` / `.` press, and its range (1 = default `2h`).
+const ENERGY_STEP: f32 = 1.25;
+const ENERGY_RANGE: (f32, f32) = (0.05, 4.0);
+
 // Rebuildable derived-view state
 // ----------------------------------------------------------------
 // ----------------------------------------------------------------
@@ -29,8 +37,9 @@ const ANIM_SPEED: f32 = 0.4;
 struct ViewState {
     /// Start points used to draw the 2D billiard trajectories.
     start_points: Vec<(Vec2, Vec2)>,
-    /// 2D billiard trajectories: each is `(from, to)` per bounce.
-    trajectories: Vec<Vec<(Vec2, Vec2)>>,
+    /// 2D billiard trajectories: one polyline per flight between bounces
+    /// (two points for a straight flight, a sampled arc with a Hooke potential).
+    trajectories: Vec<Vec<Vec<Vec2>>>,
     /// Dense phase-space trajectories filling the 3D Liouville torus.
     /// Empty unless the 3D view is active (or `--burn` forced it).
     phase_trajectories: Vec<Vec<phase3d::PhasePoint>>,
@@ -57,6 +66,13 @@ struct ViewState {
     /// curves (one circle per collapsed torus, two touching at the separatrix)
     /// instead of a 3D torus.  Empty on regular levels.
     curve1d: Vec<Vec<phase3d::PhasePoint>>,
+    /// With a Hooke potential on a confocal table: the level's surfaces
+    /// (`"2 tori"`, `"genus-2 surface"`), and its caustics `Φ(μ) = 0`.
+    hooke_summary: Option<String>,
+    hooke_caustics: Vec<f32>,
+    /// In-quadrant Hooke tables (the L): the flat geometry of the drawn
+    /// component; the surface itself goes in `flat_*`.
+    hooke_flat_geo: Option<crate::pseudo::LevelGeometry>,
 }
 
 impl ViewState {
@@ -74,26 +90,76 @@ impl ViewState {
             flat_level: None,
             flat_singular: None,
             curve1d: Vec::new(),
+            hooke_summary: None,
+            hooke_caustics: Vec::new(),
+            hooke_flat_geo: None,
         }
     }
 
     fn new(idx: usize, configs: &[presets::Preset], second_int: f32, show_3d: bool) -> Self {
         let mut s = Self::empty();
-        s.rebuild(idx, configs, second_int, show_3d);
+        s.rebuild(idx, configs, second_int, show_3d, 0.0, 1.0, None);
         s
     }
 
     /// Recompute the 2D trajectories *and* (if enabled) the 3D torus + red
-    /// highlights for the given preset and second-integral value.
-    fn rebuild(&mut self, idx: usize, configs: &[presets::Preset], second_int: f32, show_3d: bool) {
+    /// highlights for the given preset and second-integral value.  With a
+    /// Hooke potential (`hooke_k ≠ 0`) the 2D trajectories are the curved
+    /// flights of `hooke::trace`; the 3D view stays the free billiard's.
+    fn rebuild(
+        &mut self,
+        idx: usize,
+        configs: &[presets::Preset],
+        second_int: f32,
+        show_3d: bool,
+        hooke_k: f32,
+        hooke_h2: f64,
+        hooke_collapse_to: Option<f32>,
+    ) {
         let preset = &configs[idx];
         let domain = &preset.domain;
+
+        // Hooke potential on a confocal table: start points, tori and the
+        // level's surfaces come from the Hooke level `s = K/2h`
+        // (`hooke_level`), not from the free caustic.
+        let hooke_chart = if hooke_k != 0.0 && preset.is_confocal {
+            crate::hooke_level::Chart::of_domain(domain)
+        } else {
+            None
+        };
+        let hooke_view = hooke_chart
+            .as_ref()
+            .map(|c| {
+                crate::hooke_level::HookeView::build(
+                    domain,
+                    c,
+                    hooke_k,
+                    hooke_h2,
+                    second_int,
+                    show_3d,
+                    hooke_collapse_to,
+                )
+            });
+        self.hooke_summary = hooke_view.as_ref().map(|v| v.summary());
+        self.hooke_caustics = match &hooke_chart {
+            Some(c) => {
+                crate::hooke_level::Level::new(c, hooke_k as f64, hooke_h2, second_int as f64)
+                    .roots()
+                    .into_iter()
+                    .filter(|&r| r < c.a)
+                    .map(|r| r as f32)
+                    .collect()
+            }
+            None => Vec::new(),
+        };
 
         // 2D billiard: one trajectory per start point on the caustic.  On a
         // degenerate critical layer the caustic collapses to a border piece and
         // the ball slides along it; use the dedicated critical sampler so the
         // 2D view still has start points (the phase sheet draws them).
-        let start_points = if preset.is_confocal {
+        let start_points = if let Some(v) = &hooke_view {
+            v.starts.clone()
+        } else if preset.is_confocal {
             if let Some(structure) = crate::confocal::ConfocalStructure::of_domain(domain) {
                 if let Some(crit) =
                     crate::confocal::critical_caustic_starts(&structure, domain, second_int, 64)
@@ -116,8 +182,41 @@ impl ViewState {
         self.start_points = start_points.clone();
         self.trajectories = start_points
             .iter()
-            .map(|&(p, v)| domain.trace(p, v, 300))
+            .map(|&(p, v)| {
+                if hooke_k == 0.0 {
+                    return domain.trace(p, v, 300).into_iter().map(|(a, b)| vec![a, b]).collect();
+                }
+                // Polyline tables launch the free start direction at the
+                // speed the energy allows there (`|v|² = 2h − k r²`).
+                let v = if hooke_view.is_some() {
+                    v
+                } else {
+                    let s2 = hooke_h2 as f32 - hooke_k * p.length_squared();
+                    if s2 <= 0.0 {
+                        return Vec::new();
+                    }
+                    v.normalize() * s2.sqrt()
+                };
+                crate::hooke::trace_polylines(domain, p, v, hooke_k, 300, 12)
+            })
             .collect();
+
+        if let Some(v) = hooke_view {
+            if show_3d {
+                self.clear_3d();
+                if let Some(f) = v.flat {
+                    self.flat_trajectories = f.trajectories;
+                    self.flat_highlights = f.highlights;
+                    self.flat_boundary = f.boundary;
+                    self.hooke_flat_geo = Some(f.geo);
+                } else {
+                    self.phase_trajectories = v.trajectories;
+                    self.torus_highlights = v.highlights;
+                    self.boundary_preimage = v.boundary;
+                }
+            }
+            return;
+        }
 
         if show_3d {
             self.clear_3d();
@@ -219,6 +318,7 @@ impl ViewState {
         self.flat_level = None;
         self.flat_singular = None;
         self.curve1d.clear();
+        self.hooke_flat_geo = None;
     }
 }
 
@@ -232,6 +332,14 @@ pub struct App {
     caches: Vec<render::CachedDomain>,
     idx: usize,
     second_int: f32,
+    /// Spring constant `k` of the Hooke potential `½k(x² + y²)`; 0 = free.
+    hooke_k: f32,
+    /// Energy scale: `2h = scale · hooke_level::energy_for(domain, k)`.
+    hooke_energy: f32,
+    /// The shaded potential of the current table (2D view), and the speed
+    /// range the trajectory colours are normalised to.
+    potential_img: Option<crate::potential_view::PotentialImage>,
+    hooke_vrange: (f32, f32),
     slider: Slider,
     show_3d: bool,
     animate: bool,
@@ -258,6 +366,10 @@ impl App {
             caches,
             idx: 0,
             second_int: 0.2, // Λ for confocal, θ/π for polyline
+            hooke_k: 0.0,
+            hooke_energy: 1.0,
+            potential_img: None,
+            hooke_vrange: (0.0, 1.0),
             slider: Slider::new(),
             show_3d: false,
             animate: false,
@@ -293,14 +405,79 @@ impl App {
     }
 
     fn rebuild(&mut self) {
-        self.view
-            .rebuild(self.idx, &self.configs, self.second_int, self.show_3d);
         self.rebuild_markers();
+        if let Some((lo, hi)) = self.hooke_range() {
+            // Out of range (new preset, new k): jump to a regular level in the
+            // middle of the strip rather than onto its degenerate end.
+            if self.second_int < lo || self.second_int > hi {
+                let mid = 0.5 * (lo + hi);
+                self.second_int = self
+                    .markers
+                    .iter()
+                    .filter(|m| m.label == "regular")
+                    .map(|m| m.lam)
+                    .min_by(|a, b| (a - mid).abs().total_cmp(&(b - mid).abs()))
+                    .unwrap_or(mid);
+            }
+        }
+        let hooke_h2 = self.hooke_h2();
+        let collapse_to = self
+            .hooke_range()
+            .and_then(|_| crate::hooke_level::collapse(&self.markers, self.second_int).1);
+        self.view.rebuild(
+            self.idx,
+            &self.configs,
+            self.second_int,
+            self.show_3d,
+            self.hooke_k,
+            hooke_h2,
+            collapse_to,
+        );
     }
 
     /// Recompute the special-layer markers for the current preset.
     fn rebuild_markers(&mut self) {
-        self.markers = crate::molecule_view::layer_markers(&self.configs[self.idx]);
+        let preset = &self.configs[self.idx];
+        self.markers = match self.hooke_chart() {
+            Some(chart) => crate::hooke_level::markers(&chart, self.hooke_k, self.hooke_h2()),
+            None => crate::molecule_view::layer_markers(preset),
+        };
+    }
+
+    /// The energy `2h` of the Hooke billiard on the current table.
+    fn hooke_h2(&self) -> f64 {
+        crate::hooke_level::energy_for(&self.configs[self.idx].domain, self.hooke_k)
+            * self.hooke_energy as f64
+    }
+
+    /// Re-rasterise the shaded potential when the table, `k` or `2h` changed.
+    fn update_potential_image(&mut self) {
+        if self.hooke_k == 0.0 {
+            return;
+        }
+        let h2 = self.hooke_h2();
+        if self.potential_img.as_ref().is_some_and(|p| p.matches(self.idx, self.hooke_k, h2)) {
+            return;
+        }
+        let domain = &self.configs[self.idx].domain;
+        self.potential_img =
+            Some(crate::potential_view::PotentialImage::new(domain, self.idx, self.hooke_k, h2));
+        self.hooke_vrange = crate::potential_view::speed_range(domain, self.hooke_k as f64, h2);
+    }
+
+    /// The confocal chart when a Hooke potential is on (`k ≠ 0`, confocal table).
+    fn hooke_chart(&self) -> Option<crate::hooke_level::Chart> {
+        let preset = &self.configs[self.idx];
+        if self.hooke_k == 0.0 || !preset.is_confocal {
+            return None;
+        }
+        crate::hooke_level::Chart::of_domain(&preset.domain)
+    }
+
+    /// The slider range of `s = K/2h` on the Hooke strip: its outermost markers.
+    fn hooke_range(&self) -> Option<(f32, f32)> {
+        self.hooke_chart()?;
+        Some((self.markers.first()?.lam, self.markers.last()?.lam))
     }
 
     /// Snap the second integral to the previous / next special layer.
@@ -332,6 +509,45 @@ impl App {
         }
         if is_key_pressed(KeyCode::RightBracket) {
             self.snap_special(1);
+        }
+
+        // Hooke potential: `=` / `-` change k, `0` switches it off.
+        let dk = if is_key_pressed(KeyCode::Equal) {
+            HOOKE_STEP
+        } else if is_key_pressed(KeyCode::Minus) {
+            -HOOKE_STEP
+        } else {
+            0.0
+        };
+        if dk != 0.0 || is_key_pressed(KeyCode::Key0) {
+            let k = if dk == 0.0 { 0.0 } else { self.hooke_k + dk };
+            // Snap to exactly 0 so stepping back lands on the free billiard.
+            let k = if k.abs() < HOOKE_STEP / 2.0 { 0.0 } else { k };
+            self.hooke_k = k.clamp(HOOKE_RANGE.0, HOOKE_RANGE.1);
+            // The strip changes with k: keep s inside the new range (the
+            // Hooke range is clamped by `rebuild`).
+            if self.hooke_k == 0.0 && self.configs[self.idx].is_confocal {
+                let range = LambdaRange::of_domain(&self.configs[self.idx].domain);
+                self.second_int = range.clamp(self.second_int, self.second_int);
+            }
+            self.rebuild();
+        }
+
+        // Energy: `.` raises, `,` lowers 2h (lower energy: the ball crawls
+        // near the walls and the zero-speed circle cuts into the table).
+        let de = if is_key_pressed(KeyCode::Period) {
+            ENERGY_STEP
+        } else if is_key_pressed(KeyCode::Comma) {
+            1.0 / ENERGY_STEP
+        } else {
+            1.0
+        };
+        if de != 1.0 && self.hooke_k != 0.0 {
+            self.hooke_energy = (self.hooke_energy * de).clamp(ENERGY_RANGE.0, ENERGY_RANGE.1);
+            // The strip changes shape with the energy: re-centre on it
+            // (`rebuild` moves an out-of-range value to a mid-strip level).
+            self.second_int = f32::MAX;
+            self.rebuild();
         }
 
         // Toggle 3D
@@ -383,7 +599,16 @@ impl App {
         }
 
         // Slider input
-        let slider_range = SecondIntegralRange::for_domain(&preset.domain, preset.is_confocal);
+        let slider_range = match self.hooke_range() {
+            Some((lo, hi)) => SecondIntegralRange::Confocal {
+                ell_min: lo,
+                ell_max: hi,
+                hyp_min: hi,
+                hyp_max: hi,
+                total_range: hi - lo,
+            },
+            None => SecondIntegralRange::for_domain(&preset.domain, preset.is_confocal),
+        };
         if let Some(new_val) =
             self.slider
                 .update(self.second_int, &slider_range, preset.second_integral_label)
@@ -407,7 +632,18 @@ impl App {
         let dt = get_frame_time();
         let step = speed * dt;
 
-        if self.configs[self.idx].is_confocal {
+        if let Some((lo, hi)) = self.hooke_range() {
+            let mut next = self.second_int + self.anim_dir * step;
+            if next >= hi {
+                next = hi;
+                self.anim_dir = -1.0;
+            }
+            if next <= lo {
+                next = lo;
+                self.anim_dir = 1.0;
+            }
+            self.second_int = next;
+        } else if self.configs[self.idx].is_confocal {
             let range = LambdaRange::of_domain(&self.configs[self.idx].domain);
             let (ell_min, ell_max, hyp_min, hyp_max) = range.animation_bounds();
 
@@ -446,7 +682,35 @@ impl App {
         self.rebuild();
     }
 
+    /// Name of the slider value: `K/2h` on a Hooke level, else the preset's.
+    fn value_label(&self) -> &'static str {
+        if self.view.hooke_summary.is_some() {
+            "K/2h"
+        } else {
+            self.configs[self.idx].second_integral_label
+        }
+    }
+
+    /// The Hooke status line.
+    fn hooke_line(&self) -> String {
+        if self.hooke_k == 0.0 {
+            return "Hooke potential off  |  [=] [-] spring k".to_string();
+        }
+        let energy = format!("2h = {:.2} [,] [.]", self.hooke_h2());
+        match &self.view.hooke_summary {
+            Some(summary) => format!(
+                "Hooke ½k r², k = {:+.1} [=] [-] [0]  |  {energy}  |  level: {summary}",
+                self.hooke_k
+            ),
+            None => format!(
+                "Hooke ½k r², k = {:+.1} [=] [-] [0]  |  {energy}  |  3D: free billiard",
+                self.hooke_k
+            ),
+        }
+    }
+
     fn draw(&mut self, w: f32, h: f32) {
+        self.update_potential_image();
         let cache = &self.caches[self.idx];
         let cam = &cache.camera;
         let preset = &self.configs[self.idx];
@@ -468,6 +732,14 @@ impl App {
                 phase3d::accessible_region_scale(&preset.domain, self.second_int),
             );
             let scale = match crate::confocal::ConfocalStructure::of_domain(&preset.domain) {
+                // The morph follows the free caustic; a Hooke level has its own.
+                // A Hooke level thins its tubes toward the strip's degenerate
+                // levels (`hooke_level::collapse`), like `morph_to_level`.
+                _ if self.view.hooke_summary.is_some() => {
+                    let mut sc = crate::torus_render::DomainScale::of_extent(1.0);
+                    sc.r_minor *= crate::hooke_level::collapse(&self.markers, self.second_int).0;
+                    sc
+                }
                 Some(s) => scale.morph_to_level(&s, self.second_int),
                 None => scale,
             };
@@ -480,6 +752,24 @@ impl App {
                 // embedded at the fully-collapsed limit of the same morphed
                 // scale/offset the regular torus render uses.
                 phase3d::draw_curve1d(&self.view.curve1d, &scale, &self.cam3d, w, h);
+            } else if let Some(geo) = &self.view.hooke_flat_geo {
+                // Hooke level on an in-quadrant table: the same flat-surface
+                // renderer, fed with Hooke flat coordinates.
+                let collapse = crate::hooke_level::collapse(&self.markers, self.second_int).0;
+                let morph = crate::hooke_level::flat_morph(geo, collapse);
+                let flat_ctx = crate::pseudo::FlatDrawContext {
+                    cam: &self.cam3d,
+                    win_w: w,
+                    win_h: h,
+                    geo,
+                    morph: &morph,
+                };
+                self.flat_render.draw(
+                    &self.view.flat_trajectories,
+                    &self.view.flat_highlights,
+                    &self.view.flat_boundary,
+                    &flat_ctx,
+                );
             } else if let Some(level) = &self.view.flat_level {
                 // Unified morph embedding: geometry from the classified level,
                 // morph state from the current Λ (recomputed per frame, like
@@ -539,12 +829,23 @@ impl App {
                 format!(
                 "{}  |  {} = {:.3}  |  {} trajs  |  [P] 2D  |  [A] anim {}  |  right-drag orbit",
                 preset.label,
-                preset.second_integral_label,
+                self.value_label(),
                 self.second_int,
                 self.view.flat_trajectories.len().max(self.view.phase_trajectories.len()),
                 if self.animate { "on" } else { "off" },
             );
             draw_text(&info, 12.0, 28.0, 18.0, color_u8!(200, 200, 220, 220));
+            if self.hooke_k != 0.0 {
+                draw_text(&self.hooke_line()[..], 12.0, 50.0, 18.0, color_u8!(200, 200, 220, 220));
+                // Higher-genus surfaces have no torus angles: say so.
+                if let Some(summary) = &self.view.hooke_summary {
+                    if self.view.phase_trajectories.is_empty() && self.view.hooke_flat_geo.is_none() {
+                        let msg = format!("{summary}: not a torus, no 3D picture");
+                        let tw = measure_text(&msg, None, 20, 1.0).width;
+                        draw_text(&msg, (w - tw) * 0.5, h * 0.5, 20.0, color_u8!(255, 160, 80, 230));
+                    }
+                }
+            }
             draw_text(
                 "3D phase space: (x, y, θ/π)  —  Liouville torus at fixed second integral",
                 12.0,
@@ -554,9 +855,20 @@ impl App {
             );
         } else {
             // ---- 2D billiard view ----
+            let hooke_on = self.hooke_k != 0.0;
+            let hooke_h2 = self.hooke_h2();
+            if hooke_on {
+                if let Some(img) = &self.potential_img {
+                    img.draw(cam, w, h);
+                }
+            }
             render::draw_boundary(cache, w, h);
 
-            if preset.is_confocal {
+            if self.view.hooke_summary.is_some() {
+                for &mu in &self.view.hooke_caustics {
+                    render::draw_caustic(ConfocalParams::standard(), mu, &preset.domain, cam, w, h);
+                }
+            } else if preset.is_confocal {
                 render::draw_caustic(
                     ConfocalParams::standard(),
                     self.second_int,
@@ -572,15 +884,40 @@ impl App {
             }
 
             for traj in &self.view.trajectories {
-                render::draw_trajectory(traj, cam, w, h);
+                if hooke_on {
+                    crate::potential_view::draw_trajectory_speed(
+                        traj,
+                        self.hooke_k,
+                        hooke_h2,
+                        self.hooke_vrange,
+                        cam,
+                        w,
+                        h,
+                    );
+                } else {
+                    render::draw_trajectory(traj, cam, w, h);
+                }
+            }
+            if hooke_on {
+                crate::potential_view::draw_zero_speed_circle(self.hooke_k, hooke_h2, cam, w, h);
             }
             // Highlight one short (few-bounce) red trajectory per torus so one
             // can see exactly where each torus's orbit lives on the billiard.
             let regime = crate::confocal::ConfocalStructure::of_domain(&preset.domain)
                 .map(|s| s.regime(self.second_int))
                 .unwrap_or(crate::confocal::TorusRegime::Single);
-            let picks = render::one_per_torus(&self.view.start_points, regime);
+            // With a Hooke potential the start points are already one per surface.
+            let picks = if self.view.hooke_summary.is_some() {
+                (0..self.view.start_points.len()).collect()
+            } else {
+                render::one_per_torus(&self.view.start_points, regime)
+            };
             for &i in &picks {
+                // A closed orbit that never reaches a wall is one flight: red
+                // would cover it (and its speed colours) completely.
+                if hooke_on && self.view.trajectories[i].len() <= 4 {
+                    continue;
+                }
                 render::draw_trajectory_red(&self.view.trajectories[i], 4, cam, w, h);
             }
             for &(p, _) in &self.view.start_points {
@@ -590,10 +927,15 @@ impl App {
             let total: usize = self.view.trajectories.iter().map(|t| t.len()).sum();
             let info = format!(
                 "{}  |  {} = {:.3}  |  {} trajs, {} bounces  |  4 bounce/torus red  |  ↑↓  |  [A] anim {}  |  [P] 3D  |  Tab next",
-                preset.label, preset.second_integral_label, self.second_int, self.view.start_points.len(), total,
+                preset.label, self.value_label(), self.second_int, self.view.start_points.len(), total,
                 if self.animate { "on" } else { "off" },
             );
             draw_text(&info, 12.0, 28.0, 18.0, color_u8!(200, 200, 220, 220));
+            let hooke = self.hooke_line();
+            draw_text(&hooke, 12.0, 50.0, 18.0, color_u8!(200, 200, 220, 220));
+            if hooke_on {
+                crate::potential_view::draw_legend(12.0, 60.0);
+            }
 
             // Molecule strip: the Reeb graph over λ, with a marker per special
             // layer and a cursor at the current Λ.  `[` / `]` snap Λ to the
@@ -602,6 +944,7 @@ impl App {
                 let n = crate::molecule_view::draw_strip(
                     &self.markers,
                     self.second_int,
+                    self.value_label(),
                     w * 0.1,
                     h * 0.82,
                     w * 0.8,
@@ -615,7 +958,14 @@ impl App {
                 );
             }
 
-            if preset.is_confocal {
+            if self.hooke_k != 0.0 {
+                let text = if preset.is_confocal {
+                    "H = ½|v|² + ½k r²  |  K = b·vx² + a·vy² − L² + k(b x² + a y²)  |  caustics: roots of K − 2Hλ − k(a−λ)(b−λ)"
+                } else {
+                    "H = ½|v|² + ½k r²  |  only on axis-aligned walls: ½vx² + ½k x² and ½vy² + ½k y² conserved"
+                };
+                draw_text(text, 12.0, h - 12.0, 14.0, color_u8!(150, 150, 170, 140));
+            } else if preset.is_confocal {
                 draw_text(
                     "H = ½|v|²  |  Λ = vx²/a + vy²/b − (x·vy − y·vx)²/(ab)  |  v ⊥ ∇Q_Λ",
                     12.0,
