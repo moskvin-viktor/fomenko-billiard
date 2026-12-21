@@ -153,6 +153,53 @@ in the model mentions "reflex".
 pseudo-random masks (with holes, pinches, multiple components) and writes
 [`vectors/genus.txt`](vectors/genus.txt), which the Rust test reads.
 
+## Hooke potential (`BilliardSpec/Hooke.lean`, `BilliardSpec/HookeGenus.lean`)
+
+`V = ½k(x²+y²)` on any confocal table (ellipse, quadrilateral, L-shape). Rust:
+`src/hooke.rs` (`Flight`, `segment_hit`, `trace`), in `f64` throughout; the
+formulas `hEnergy`, `Kh`, `Phi`, `Rq`, `flowPos`, `flowVel`, `hitA/B/D` are
+generated into `src/generated/spec.rs`.
+
+Levels (`src/hooke_level.rs`): the energy `2h` is a parameter (default
+`hooke_level::energy_for`, scaled by the app's `,` / `.` keys) and the slider is
+`s = K/2h` (= `Λ` at `k = 0`). The 2D view (`src/potential_view.rs`) shades the
+potential, hatches `2h < kr²`, and colours trajectories by `|v| = √(2h − kr²)`
+(`hEnergy_flow`: the speed is a function of position). Start points solve the pointwise free level
+(`hooke_level_iff`); the accessible chart grid (walls + roots of `Φ`) goes
+through `molecule::grid::topology` (`genus_inter_box`); torus angles are the
+normalised abelian integrals `∫dλ/√R` continued through the chart folds; the
+strip's critical values are the lines `Phi_zero_iff_line` and the double root
+`Phi_complete_square`.
+
+The 3D view: on symmetric tables the tori, with the walls and caustics as the
+circles where one phase is `0` or `π` (the libration's ends); the tube thins
+toward the strip's degenerate levels (birth, death, split/merge), with the
+collapsing libration on the tube angle. On the L the flat surface of
+`pseudo` (torus or genus-2), fed with `uᵢ = √H ∫ dλᵢ/√R`, its spine/handle
+geometry taken from the Hooke grid; the handle shrinks to the pinch at a
+genus jump (`reflex_inter_box`).
+
+Tests: `hooke_level_spec::` (`starts_are_on_the_level`,
+`torus_angles_are_straight_lines`, `small_k_counts_match_the_free_billiard`,
+`l_shape_has_genus_jumps_with_a_potential`, `boundary_points_lie_on_end_circles`,
+`l_flat_surface_has_spine_and_handle`, `collapse_factor_vanishes_at_degenerations`).
+
+| Lean theorem | Meaning | Rust code | Rust test (`hooke_spec::`) |
+|---|---|---|---|
+| `hEnergy`, `Kh`, `Phi`, `Rq` | `2h = \|v\|² + kr²`, `K = F + k(bx² + ay²)`, `Φ(λ) = K − 2hλ − k(a−λ)(b−λ)`, `R = (a−λ)(b−λ)Φ` | generated | — |
+| `hooke_k_zero`, `hooke_level_iff` | `k = 0` is the free billiard; pointwise the Hooke level is a free level | `Flight::Line` | `k_zero_is_the_free_trace` |
+| `Propagator`, `wronskian`, `hasDerivAt_pos/vel`, `harmonic`, `hyperbolic`, `free` | flights `x·C + u·S` solve `ẍ = −kx`; `C² + kS² = 1` | `Flight::{propagator, advance}` | `flights_solve_newton` |
+| `hEnergy_flow`, `Kh_flow` | a flight keeps `2h` and `K` | `Flight::advance` | `flight_conserves_integrals` |
+| `hEnergy_reflect`, `Kh_reflect`, `hooke_integrals_conserved` | `2h` and `K` constant along any run of flights and bounces off confocal walls | `hooke::trace` | `trace_conserves_h_and_k_on_every_confocal_preset` |
+| `Q_along_hooke`, `Q_along_harmonic` | wall hit is `α + β cos 2ωt + γ sin 2ωt = 0` (closed form) | `Flight::quadratic_form_roots`, `segment_hit` | `wall_hits_are_on_the_wall_and_first` |
+| `hooke_discriminant`, `hooke_tangent_iff` | a flight touches `Q_μ` iff `Φ(μ) = 0`: caustics are the roots of `Φ` | — | `caustics_are_roots_of_phi` |
+| `G_sq_identity_hooke`, `chart_speed_sq_hooke`, `lamDot_sq_hooke` | separated equation `(λ₁−λ₂)²λ̇ᵢ² = 4R(λᵢ)` | — | `separated_equation_along_flights` |
+| `accessible_hooke_elliptic/hyperbolic`, `turning_hooke`, `fiber_signs_hooke` | `Φ(λ₁) ≥ 0`, `Φ(λ₂) ≤ 0`; roots are folds; four sheets | — | `trace_stays_in_accessible_region` |
+| `Phi_interp`, `Phi_nonneg_between`, `Phi_pos_between`, `Phi_nonpos_between` | per coordinate: one libration interval, or two (`k ≥ 0`: `λ₂`; `k ≤ 0`: `λ₁`) | — | — |
+| `reflex_inter_box`, `genus_inter_box`, `box_component` | accessible mask = table ∩ box; `g = 1 + #`reflex corners strictly inside the box; two `λ₂` librations give two surfaces | `molecule::grid::topology` | `genus_of_table_cut_by_box` |
+| `Phi_zero_iff_line`, `Phi_complete_square` | critical levels: lines `K = 2hλ* + k(a−λ*)(b−λ*)` and the double-root parabola | — | — |
+| L-shape examples | `genus (lCells ∩ box …)` = 2 with the corner inside, 1 with a caustic through it | — | — |
+
 ## Enforced in the Rust code
 
 Some invariants are not just tested but built into the types and checked at

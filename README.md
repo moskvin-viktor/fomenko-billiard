@@ -1,7 +1,7 @@
 # Mathematical Billiards
 
-An interactive demonstration of three pieces of classical mechanics and
-dynamical systems theory, built as a real 2D/3D billiard simulator:
+An interactive demonstration of classical mechanics and dynamical systems
+theory, built as a real 2D/3D billiard simulator:
 
 - **Dynamical billiards** — a point mass moves in a straight line inside a
   domain and reflects specularly off the boundary. Simple to state, rich in
@@ -20,14 +20,37 @@ dynamical systems theory, built as a real 2D/3D billiard simulator:
   enough. Sweeping the conserved quantity Λ through its full range traces
   out a **Fomenko molecule** — a Reeb graph recording how the invariant
   surface's topology bifurcates — which the app draws as a strip along the
-  bottom of the screen, live, as you move the slider.
+  bottom of the screen, live, as you move the slider. (Background: Liouville
+  foliations of billiards in non-convex confocal domains and their
+  bifurcations, [Moskvin 2018](https://doi.org/10.3103/S002713221803004X),
+  [Moskvin 2022](https://arxiv.org/abs/2205.10659).)
+- **Billiards in a potential** — add a Hooke (spring) potential and the
+  confocal tables stay integrable: the flights become conic arcs, the single
+  caustic becomes up to two, and on the L the genus jumps move with the
+  spring constant and the energy
+  ([`docs/math/hooke_potential.md`](docs/math/hooke_potential.md), proofs in
+  [`lean/BilliardSpec/Hooke.lean`](lean/BilliardSpec/Hooke.lean) and
+  [`HookeGenus.lean`](lean/BilliardSpec/HookeGenus.lean)).
 
 **[Play it in your browser](https://moskvin-viktor.github.io/fomenko-billiard/)**
 — no install needed (once GitHub Pages is enabled for this repo, see
 [Web build](#web-build) below).
 
-The math behind all three is written up in [`docs/math/`](docs/math/README.md);
+The math behind all of this is written up in [`docs/math/`](docs/math/README.md);
 this README covers running the app.
+
+## Demos
+
+| | |
+|---|---|
+| ![Liouville tori of the confocal ellipse](docs/media/free_torus.gif) | ![The confocal L sweeping its molecule](docs/media/free_l.gif) |
+| **Liouville tori** — the full ellipse, sweeping the caustic parameter: two tori (ellipse caustic), one torus (hyperbola caustic), collapsing at the critical levels. See [Liouville tori](docs/math/liouville_tori.md). | **The confocal L** — sweeping the caustic through the molecule strip; the orange markers are the genus jumps where the reflex corner enters or leaves the accessible region. See [pseudo-integrable genus](docs/math/pseudo_integrable_genus.md) and [bifurcations](docs/math/bifurcation_atoms.md). |
+| ![Hooke potential in 2D](docs/media/hooke_2d.gif) | ![Repelling potential](docs/media/hooke_repulsive.gif) |
+| **Hooke potential** — raising the spring constant bends the flights; the table is shaded by the potential, trajectories are coloured by speed; lowering the energy brings the `v = 0` circle into the table. See [§1–3](docs/math/hooke_potential.md#1-the-motion-between-bounces). | **Repelling potential** — negative spring constant on the confocal square: the ball is pushed out and is fastest at the walls. |
+| ![Tori with a potential](docs/media/hooke_torus.gif) | ![The L with a potential](docs/media/hooke_l_genus.gif) |
+| **Tori with a potential** — the Liouville tori of the square at `k = 0.5`, with walls (cyan) and caustics (orange) on them; tubes thin toward degenerate levels. See [§4](docs/math/hooke_potential.md#4-liouville-tori). | **Genus jumps with a potential** — the L's invariant surface switches between torus and genus 2 as the caustics cross the reflex corner ([`genus_inter_box`](lean/BilliardSpec/HookeGenus.lean#L148)). See [§5](docs/math/hooke_potential.md#5-the-l-shaped-table-genus-jumps). |
+
+The GIFs were recorded from the native build under Xvfb.
 
 ## Running
 
@@ -67,6 +90,9 @@ current.
 | `A` | Toggle animation (sweeps Λ automatically) |
 | `M` | Toggle the molecule strip overlay |
 | `[` / `]` | Snap to the previous / next special (critical) layer |
+| `=` / `-` | Hooke potential `½k(x² + y²)`: raise / lower the spring constant `k`. On a confocal table the slider becomes `K/2h`, the strip shows the Hooke molecule, and `P` shows the level's tori (with their wall and caustic circles, thinning toward degenerate levels) or, on the L, its flat surface — a torus or the genus-2 surface. Polyline tables: trajectories only |
+| `0` | Switch the Hooke potential off |
+| `,` / `.` | Lower / raise the energy `2h` (Hooke potential on). The 2D view shades the table by the potential (dark low, warm high, rings at equal steps), colours trajectories by speed (blue slow → yellow fast), and hatches what the energy cannot reach, bounded by the dashed `v = 0` circle `r² = 2h/k` |
 
 ## Domain presets
 
