@@ -241,6 +241,20 @@ $$I_j = \frac{1}{2\pi}\oint p_{\lambda_j}\,d\lambda_j, \qquad \theta_j = \frac{\
 
 which means inverting $\partial(I_1, I_2)/\partial(H, \lambda_c)$ numerically. Worth it for measuring frequencies or KAM-style perturbation work; unnecessary for drawing, since the rotation number is chart-independent.
 
+### Periodic levels (Poncelet)
+
+Both phases advance at the same rate, and one full cycle of $\lambda_i$ costs $T_i = 2k_iW_i$ ($k_i = 2$ through a fold; a circulating $\lambda_2$ costs $4\int_b^a d\lambda/\sqrt{|P|}$). So the frequency ratio of the level is
+
+$$\rho(\lambda_c) = \frac{\omega_1}{\omega_2} = \frac{T_2}{T_1} = \frac{k_2W_2}{k_1W_1},$$
+
+a function of $\lambda_c$ alone. If $\rho = p/q$, after $q$ cycles of $\lambda_2$ the orbit has made exactly $p$ of $\lambda_1$ and is back at its start (`Rotation.closes_of_rational`). The start point never enters, so **every** orbit of the level closes, with the same period. This is Poncelet's porism. A cycle meets a wall $k_i$ times when its lower end is a wall and never when it is a turn, so a period has
+
+$$N = p\,k_1[\lambda_1\text{ hits a wall}] + q\,k_2[\lambda_2\text{ hits a wall}]$$
+
+bounces. On the full ellipse $\lambda_2$ never hits a wall, so $\rho = p/q$ is a $p$-gon winding $q$ times around the caustic: the square sits at $\lambda_c = ab/(a+b)$.
+
+The app draws $\rho$ on its own vertical axis beside the table, in the bounded coordinate $\rho/(1+\rho) = \omega_1/(\omega_1+\omega_2)$, with a tick at every ratio $p:q$ ($p+q \le 12$) that some level of the table realises. `;` / `'` or a click on a tick move $\lambda_c$ onto a periodic level. The 2D view then shows one full period in red, and the other orbits of the level close into the same kind of polygon. Code: `src/rotation.rs` (its own `f64` half-periods, root-finding in $\lambda_c$) and `src/rotation_view.rs`. Tests: `tests/periodic_orbits.rs` traces the billiard and checks that the predicted orbits close after $N$ bounces, and that they don't just off the level.
+
 ---
 
 ## 7. Counting tori

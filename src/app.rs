@@ -22,6 +22,9 @@ const ANIM_SPEED: f32 = 0.4;
 const HOOKE_STEP: f32 = 0.1;
 const HOOKE_RANGE: (f32, f32) = (-1.0, 3.0);
 
+// Periodic levels are listed up to this order `p + q` of `ρ = p/q`.
+const PERIODIC_ORDER: u32 = 12;
+
 // Energy scale factor per `,` / `.` press, and its range (1 = default `2h`).
 const ENERGY_STEP: f32 = 1.25;
 const ENERGY_RANGE: (f32, f32) = (0.05, 4.0);
@@ -351,6 +354,10 @@ pub struct App {
     burn_frames: Option<u32>,
     show_molecule: bool,
     markers: Vec<crate::molecule_view::LayerMarker>,
+    /// The rotation axis (`R`): periodic levels of each preset, `ρ = p/q`
+    /// with `p + q ≤ PERIODIC_ORDER` (empty unless its levels are tori).
+    show_rotation: bool,
+    periodic: Vec<Vec<crate::rotation::PeriodicLevel>>,
 }
 
 impl App {
@@ -361,6 +368,14 @@ impl App {
             .map(|p| render::CachedDomain::new(&p.domain))
             .collect();
 
+        let periodic = configs
+            .iter()
+            .map(|p| {
+                crate::confocal::ConfocalStructure::of_domain(&p.domain)
+                    .filter(|_| p.is_confocal)
+                    .map_or_else(Vec::new, |s| crate::rotation::periodic_levels(&s, PERIODIC_ORDER))
+            })
+            .collect();
         let mut app = Self {
             configs,
             caches,
@@ -381,6 +396,8 @@ impl App {
             burn_frames: None,
             show_molecule: true,
             markers: Vec::new(),
+            show_rotation: true,
+            periodic,
         };
         // Build the initial view against the real configs.
         app.view = ViewState::new(app.idx, &app.configs, app.second_int, app.show_3d);
@@ -492,6 +509,23 @@ impl App {
         }
     }
 
+    /// The rotation axis's periodic levels, when it applies: a free billiard
+    /// on a table whose levels are tori.
+    fn periodic_levels(&self) -> &[crate::rotation::PeriodicLevel] {
+        if self.hooke_k != 0.0 {
+            return &[];
+        }
+        &self.periodic[self.idx]
+    }
+
+    /// Snap Λ to the previous / next periodic level.
+    fn snap_periodic(&mut self, dir: i32) {
+        if let Some(next) = crate::rotation::snap(self.periodic_levels(), self.second_int, dir) {
+            self.second_int = next;
+            self.rebuild();
+        }
+    }
+
     fn handle_input(&mut self) {
         // Toggle animation
         if is_key_pressed(KeyCode::A) {
@@ -507,6 +541,16 @@ impl App {
         if is_key_pressed(KeyCode::LeftBracket) {
             self.snap_special(-1);
         }
+        if is_key_pressed(KeyCode::Semicolon) {
+            self.snap_periodic(-1);
+        }
+        if is_key_pressed(KeyCode::Apostrophe) {
+            self.snap_periodic(1);
+        }
+        if is_key_pressed(KeyCode::R) {
+            self.show_rotation = !self.show_rotation;
+        }
+
         if is_key_pressed(KeyCode::RightBracket) {
             self.snap_special(1);
         }
@@ -912,13 +956,16 @@ impl App {
             } else {
                 render::one_per_torus(&self.view.start_points, regime)
             };
+            // On a periodic level the red orbit is one full period.
+            let red_bounces = crate::rotation::at(self.periodic_levels(), self.second_int)
+                .map_or(4, |l| l.bounces as usize);
             for &i in &picks {
                 // A closed orbit that never reaches a wall is one flight: red
                 // would cover it (and its speed colours) completely.
                 if hooke_on && self.view.trajectories[i].len() <= 4 {
                     continue;
                 }
-                render::draw_trajectory_red(&self.view.trajectories[i], 4, cam, w, h);
+                render::draw_trajectory_red(&self.view.trajectories[i], red_bounces, cam, w, h);
             }
             for &(p, _) in &self.view.start_points {
                 render::draw_start_marker(p, cam, w, h);
@@ -926,8 +973,8 @@ impl App {
 
             let total: usize = self.view.trajectories.iter().map(|t| t.len()).sum();
             let info = format!(
-                "{}  |  {} = {:.3}  |  {} trajs, {} bounces  |  4 bounce/torus red  |  ↑↓  |  [A] anim {}  |  [P] 3D  |  Tab next",
-                preset.label, self.value_label(), self.second_int, self.view.start_points.len(), total,
+                "{}  |  {} = {:.3}  |  {} trajs, {} bounces  |  {} bounce/torus red  |  ↑↓  |  [A] anim {}  |  [P] 3D  |  Tab next",
+                preset.label, self.value_label(), self.second_int, self.view.start_points.len(), total, red_bounces,
                 if self.animate { "on" } else { "off" },
             );
             draw_text(&info, 12.0, 28.0, 18.0, color_u8!(200, 200, 220, 220));
@@ -985,6 +1032,29 @@ impl App {
         }
     }
 
+    /// The rotation axis at the right edge, in both views. A click on a tick
+    /// moves Λ onto that periodic level.
+    fn draw_rotation_axis(&mut self, w: f32, h: f32) {
+        if !self.show_rotation || self.periodic_levels().is_empty() {
+            return;
+        }
+        let Some(s) = crate::confocal::ConfocalStructure::of_domain(&self.configs[self.idx].domain) else {
+            return;
+        };
+        let levels = self.periodic_levels();
+        let current = crate::rotation::rotation(&s, self.second_int as f64);
+        let on_level = crate::rotation::at(levels, self.second_int);
+        let lay = crate::rotation_view::AxisLayout {
+            x: w - 70.0,
+            top: h * 0.17,
+            bottom: h * 0.66,
+        };
+        if let Some(lam) = crate::rotation_view::draw_axis(levels, current, on_level, self.second_int, &lay) {
+            self.second_int = lam;
+            self.rebuild();
+        }
+    }
+
     /// Run the main loop until the window closes (or `--burn` exhausts).
     pub async fn run(mut self) {
         self.parse_burn();
@@ -1000,6 +1070,7 @@ impl App {
             self.handle_input();
             self.update_animation();
             self.draw(w, h);
+            self.draw_rotation_axis(w, h);
 
             next_frame().await;
 
