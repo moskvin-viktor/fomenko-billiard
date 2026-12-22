@@ -19,6 +19,8 @@ pub mod pseudo;
 pub mod quadratic;
 pub mod real;
 pub mod render;
+pub mod rotation;
+pub mod rotation_view;
 pub mod second_integral;
 pub mod table;
 pub mod torus;

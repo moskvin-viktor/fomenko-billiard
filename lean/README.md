@@ -71,6 +71,7 @@ Explicit sheet map `Φ(λ₁, λ₂, σ₁, σ₂) = (x, y, σ₁√P(λ₁)·g�
 |---|---|---|---|
 | `orbit_is_straight`, `slope_of_equal_rates` | the orbit is a straight line in `(θ₁, θ₂)`, slope `k₂W₂/(k₁W₁)` | `torus::to_torus` | `torus_orbit_is_a_straight_line` |
 | `hit_ratio` | ellipse-wall / hyperbola-wall hits → `W₂/W₁` | `Domain::trace` | `wall_hit_ratio_is_the_rotation_number` |
+| `closes_of_rational` | slope `p/q`: after `q` turns of `θ₂`, `θ₁` has made `p` — every orbit of the level closes (Poncelet) | `rotation::periodic_levels` | `tests/periodic_orbits.rs` (`periodic_levels_close`) |
 
 The straight-line test found that `to_torus` (hyperbolic case) built the `λ₂`
 libration on `[Λ, a]` even when the caustic lies outside the table

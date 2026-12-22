@@ -25,6 +25,9 @@ src/
 ├── render.rs              — 2D billiard drawing: Camera, CachedDomain, draw_*
 ├── second_integral.rs     — valid range of the second integral + slider mapping
 ├── molecule_view.rs       — the 2D molecule strip (Reeb graph over λ)
+├── rotation.rs            — rotation number ρ(Λ) of a torus level, periodic
+│                            (Poncelet) levels ρ = p/q
+├── rotation_view.rs       — the vertical ω₁ : ω₂ axis beside the table
 │
 ├── phase3d.rs             — 3D phase-space sampling, torus embedding, orbit
 │                            camera, drawing
@@ -73,6 +76,8 @@ tests/
 │                                layers as reachable start points
 ├── phase_consistency.rs      — phase-manifold consistency across a full sweep
 ├── second_integral.rs        — second-integral range mapping
+├── periodic_orbits.rs        — periodic levels close after the predicted
+│                                number of bounces (Poncelet)
 ├── standard_l_domain.rs      — Segment::intersect on the standard L's quadric arcs
 ├── l_singular_levels.rs      — bifurcations on the pseudo-integrable L-table
 ├── pseudo_topology.rs        — torus ↔ genus-2 by reflex-corner accessibility
@@ -112,6 +117,9 @@ flowchart TD
     app --> manifold[manifold.rs]
     app --> confocal
     app --> molecule_view[molecule_view.rs]
+    app --> rotation_view[rotation_view.rs]
+    rotation_view --> rotation[rotation.rs]
+    rotation --> torus
     app --> pseudo
     app --> table
 

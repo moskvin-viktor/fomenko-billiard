@@ -16,6 +16,10 @@ through a fold. Along the flow each angle therefore advances at rate
   the ratio of ellipse-wall to hyperbola-wall hits tends to `W₂/W₁`
   (`hit_ratio`).
 
+* **Rational slope closes every orbit** (`closes_of_rational`): if `ρ = p/q`,
+  after `q` turns of `θ₂` the angle `θ₁` has made `p` — the periodic levels
+  of the rotation axis (`src/rotation.rs`).
+
 Not formalised: the true action variables `Iⱼ = (1/2π)∮ p dλ` and the
 time-linearising angles `∂S/∂Iⱼ`. The rotation number they give is the same
 `ρ` — it is a property of the orbit, not of the chart.
@@ -64,5 +68,20 @@ theorem hit_ratio {W₁ W₂ : ℝ} (h₁ : 0 < W₁) (h₂ : 0 < W₂) :
   filter_upwards [eventually_gt_atTop 0] with T hT
   simp only [Pi.div_apply]
   rw [div_div_div_cancel_right₀ hT.ne']
+
+/-- **Rational slope ⇒ closed orbit** (Poncelet's porism). On a straight orbit
+(`orbit_is_straight`) of slope `ρ = p/q`, by the time `θ₂` has made `q` full
+turns `θ₁` has made exactly `p`: the orbit is back where it started. Nothing
+here depends on the starting point, so on such a level *every* orbit closes
+with the same period. Rust: `rotation::periodic_levels`, and
+`tests/periodic_orbits.rs` traces the billiard to check the closure. -/
+theorem closes_of_rational {θ₁ θ₂ : ℝ → ℝ} {p q : ℕ} {T : ℝ} (hq : q ≠ 0)
+    (hline : θ₁ T - θ₁ 0 = ((p : ℝ) / q) * (θ₂ T - θ₂ 0))
+    (hturns : θ₂ T - θ₂ 0 = 2 * Real.pi * q) :
+    θ₁ T - θ₁ 0 = 2 * Real.pi * p := by
+  have hq' : (q : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hq
+  rw [hline, hturns]
+  calc (p : ℝ) / q * (2 * Real.pi * q) = 2 * Real.pi * p * ((q : ℝ) / q) := by ring
+    _ = 2 * Real.pi * p := by rw [div_self hq', mul_one]
 
 end BilliardSpec

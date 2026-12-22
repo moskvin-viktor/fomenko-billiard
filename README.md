@@ -90,6 +90,8 @@ current.
 | `A` | Toggle animation (sweeps Λ automatically) |
 | `M` | Toggle the molecule strip overlay |
 | `[` / `]` | Snap to the previous / next special (critical) layer |
+| `;` / `'` | Snap to the previous / next periodic level: every orbit closes (Poncelet). The vertical `ω₁ : ω₂` axis on the right marks each ratio `p:q` the table realises; click a tick to jump there. In the 2D view one full period is drawn in red |
+| `R` | Toggle the rotation axis |
 | `=` / `-` | Hooke potential `½k(x² + y²)`: raise / lower the spring constant `k`. On a confocal table the slider becomes `K/2h`, the strip shows the Hooke molecule, and `P` shows the level's tori (with their wall and caustic circles, thinning toward degenerate levels) or, on the L, its flat surface — a torus or the genus-2 surface. Polyline tables: trajectories only |
 | `0` | Switch the Hooke potential off |
 | `,` / `.` | Lower / raise the energy `2h` (Hooke potential on). The 2D view shades the table by the potential (dark low, warm high, rings at equal steps), colours trajectories by speed (blue slow → yellow fast), and hatches what the energy cannot reach, bounded by the dashed `v = 0` circle `r² = 2h/k` |
