@@ -184,10 +184,24 @@ impl Level {
             return vec![];
         }
         let sq = disc.sqrt();
-        let dirs: Vec<(f64, f64)> = if qc.abs() >= qa.abs() {
-            [(-qb + sq) / qc, (-qb - sq) / qc].iter().map(|&t| (1.0, t)).collect()
+        // Cancellation-free quadratic formula (matching `level::fibre`):
+        // qa·u² + 2·qb·u·v + qc·v² = 0.
+        let dirs: [(f64, f64); 2] = if qa.abs().max(qc.abs()) <= 1e-12 {
+            [(1.0, 0.0), (0.0, 1.0)]
+        } else if qc.abs() >= qa.abs() {
+            let qq = -(qb + qb.signum() * sq);
+            if qq == 0.0 {
+                [(1.0, 0.0), (1.0, 0.0)]
+            } else {
+                [(1.0, qq / qc), (1.0, qa / qq)]
+            }
         } else {
-            [(-qb + sq) / qa, (-qb - sq) / qa].iter().map(|&t| (t, 1.0)).collect()
+            let qq = -(qb + qb.signum() * sq);
+            if qq == 0.0 {
+                [(0.0, 1.0), (0.0, 1.0)]
+            } else {
+                [(qq / qa, 1.0), (qc / qq, 1.0)]
+            }
         };
         let speed = s2.sqrt();
         let mut out = Vec::with_capacity(4);

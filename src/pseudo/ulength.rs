@@ -55,12 +55,13 @@ impl ULength {
         //                  g(s) = ∫_λ^hi (cumulative from the hi end); flip → u=total−g.
         //   RootSide::Lo:  λ = r + s², s = √(λ−r).  s_start at λ=lo, s_end at λ=hi.
         //                  g(s) = ∫_lo^λ (cumulative from the lo end); flip=false.
+        const ROOT_EPS: f32 = 1e-6;
         let (r, s_start, s_end, flip) = match side {
             RootSide::Hi => {
                 let r = roots
                     .iter()
                     .copied()
-                    .filter(|&q| q >= hi - 1e-14)
+                    .filter(|&q| q >= hi - ROOT_EPS)
                     .min_by(|x, y| x.total_cmp(y))
                     .unwrap_or(a);
                 (r, (r - hi).max(0.0).sqrt(), (r - lo).max(0.0).sqrt(), true)
@@ -69,7 +70,7 @@ impl ULength {
                 let r = roots
                     .iter()
                     .copied()
-                    .filter(|&q| q <= lo + 1e-14)
+                    .filter(|&q| q <= lo + ROOT_EPS)
                     .max_by(|x, y| x.total_cmp(y))
                     .unwrap_or(b);
                 (r, (lo - r).max(0.0).sqrt(), (hi - r).max(0.0).sqrt(), false)
@@ -82,13 +83,13 @@ impl ULength {
         let other = |lam: f32| {
             let mut out = 1.0f32;
             for &q in &roots {
-                if (q - r).abs() > 1e-14 {
+                if (q - r).abs() > ROOT_EPS {
                     out *= (q - lam).abs();
                 }
             }
             out
         };
-        let f = |lam: f32| 2.0 / other(lam).max(1e-300).sqrt();
+        let f = |lam: f32| 2.0 / other(lam).max(1e-30).sqrt();
 
         // λ as a function of s.
         let lam_of_s = |s: f32| if flip { r - s * s } else { r + s * s };

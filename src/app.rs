@@ -599,20 +599,8 @@ impl App {
         }
 
         // Slider input
-        let slider_range = match self.hooke_range() {
-            Some((lo, hi)) => SecondIntegralRange::Confocal {
-                ell_min: lo,
-                ell_max: hi,
-                hyp_min: hi,
-                hyp_max: hi,
-                total_range: hi - lo,
-            },
-            None => SecondIntegralRange::for_domain(&preset.domain, preset.is_confocal),
-        };
-        if let Some(new_val) =
-            self.slider
-                .update(self.second_int, &slider_range, preset.second_integral_label)
-        {
+        let slider_range = self.slider_range();
+        if let Some(new_val) = self.slider.handle_input(self.second_int, &slider_range) {
             if (new_val - self.second_int).abs() > ui::SLIDER_JITTER {
                 self.second_int = new_val;
                 changed = true;
@@ -621,6 +609,16 @@ impl App {
 
         if changed {
             self.rebuild();
+        }
+    }
+
+    fn slider_range(&self) -> SecondIntegralRange {
+        match self.hooke_range() {
+            Some((min, max)) => SecondIntegralRange::Hooke { min, max },
+            None => {
+                let preset = &self.configs[self.idx];
+                SecondIntegralRange::for_domain(&preset.domain, preset.is_confocal)
+            }
         }
     }
 
@@ -983,6 +981,10 @@ impl App {
                 );
             }
         }
+
+        let slider_range = self.slider_range();
+        self.slider
+            .draw(self.second_int, &slider_range, self.value_label());
     }
 
     /// Run the main loop until the window closes (or `--burn` exhausts).

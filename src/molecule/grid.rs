@@ -38,12 +38,12 @@ impl Grid {
 /// is exact (no cell straddles the cut).
 pub fn accessible_grid(table: &Table, cf: &ConfocalParams, lc: f32) -> Grid {
     let b = cf.b;
-    let xs = if lc < b {
+    let xs = if lc < b && lc > table.ell[0] && lc < *table.ell.last().unwrap() {
         insert_sorted(&table.ell, lc)
     } else {
         table.ell.clone()
     };
-    let ys = if lc > b {
+    let ys = if lc > b && lc > table.hyp[0] && lc < *table.hyp.last().unwrap() {
         insert_sorted(&table.hyp, lc)
     } else {
         table.hyp.clone()
@@ -232,7 +232,7 @@ pub fn topology(grid: &Grid) -> Topology {
 /// Insert `x` into a sorted `Vec<f32>`, keeping it sorted and deduplicated.
 fn insert_sorted(v: &[f32], x: f32) -> Vec<f32> {
     let mut out = v.to_vec();
-    if out.iter().any(|&e| (e - x).abs() < 1e-9) {
+    if out.iter().any(|&e| (e - x).abs() < 1e-6) {
         return out;
     }
     let idx = out.partition_point(|&e| e < x);

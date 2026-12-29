@@ -367,7 +367,9 @@ mod slider_spec {
                 hyp_max,
                 ..
             } => (*ell_min, *ell_max, *hyp_min, *hyp_max),
-            SecondIntegralRange::Angle => panic!("confocal preset expected"),
+            SecondIntegralRange::Angle | SecondIntegralRange::Hooke { .. } => {
+                panic!("confocal preset expected")
+            }
         }
     }
 

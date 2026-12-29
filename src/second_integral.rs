@@ -37,6 +37,8 @@ pub enum SecondIntegralRange {
     },
     /// Polyline angle θ/π ∈ [-1, 1].
     Angle,
+    /// Hooke potential linear range `K / 2h ∈ [min, max]`.
+    Hooke { min: f32, max: f32 },
 }
 
 impl SecondIntegralRange {
@@ -86,6 +88,7 @@ impl SecondIntegralRange {
     pub fn value_at_fraction(&self, t: f32) -> f32 {
         match self {
             Self::Angle => -1.0 + 2.0 * t.clamp(0.0, 1.0),
+            Self::Hooke { min, max } => min + (max - min) * t.clamp(0.0, 1.0),
             Self::Confocal {
                 ell_min,
                 ell_max,
@@ -112,6 +115,14 @@ impl SecondIntegralRange {
     pub fn fraction_of_value(&self, lam: f32) -> f32 {
         match self {
             Self::Angle => (lam.clamp(-1.0, 1.0) + 1.0) / 2.0,
+            Self::Hooke { min, max } => {
+                let span = max - min;
+                if span <= 0.0 {
+                    0.0
+                } else {
+                    ((lam - min) / span).clamp(0.0, 1.0)
+                }
+            }
             Self::Confocal {
                 ell_min,
                 ell_max,

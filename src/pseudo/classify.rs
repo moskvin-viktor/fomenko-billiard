@@ -198,8 +198,8 @@ pub fn classify_level(
     let u2_lines: Vec<f32> = hyp_ref.iter().map(|&h| u2.u(h)).collect();
 
     // Count reflex corners per component: a reflex vertex (i, j) survives if
-    // its 4 adjacent cells are all accessible (the corner is interior to the
-    // accessible region).  It belongs to the component of those cells.
+    // exactly 3 of its 4 adjacent refined cells are accessible.  It belongs to
+    // the component of those accessible cells.
     //
     // NOTE: reflex vertices are defined on the ORIGINAL grid; after refinement
     // the cut may have moved/split them.  We only count a reflex corner if the
@@ -224,7 +224,9 @@ pub fn classify_level(
         if n_accessible != 3 {
             continue;
         }
-        let comp = component[ri - 1][rj - 1].unwrap();
+        let Some(comp) = cells.iter().find_map(|&(ci, cj)| component[ci][cj]) else {
+            continue;
+        };
         reflex_by_component[comp as usize].push((u1_lines[ri], u2_lines[rj]));
     }
 
@@ -249,7 +251,7 @@ pub fn classify_level(
 /// Insert `x` into a sorted `Vec<f32>`, keeping it sorted and deduplicated.
 fn insert_sorted(v: &[f32], x: f32) -> Vec<f32> {
     let mut out = v.to_vec();
-    if out.iter().any(|&e| (e - x).abs() < 1e-9) {
+    if out.iter().any(|&e| (e - x).abs() < 1e-6) {
         return out;
     }
     let idx = out.partition_point(|&e| e < x);
@@ -292,7 +294,7 @@ fn containing_cell(tab: &Table, lam1: f32, lam2: f32) -> Option<(usize, usize)> 
 
 /// Find the index of `x` in a sorted `Vec<f32>` (exact match within tolerance).
 fn find_in(v: &[f32], x: f32) -> Option<usize> {
-    v.iter().position(|&e| (e - x).abs() < 1e-9)
+    v.iter().position(|&e| (e - x).abs() < 1e-6)
 }
 
 /// If the accessible cells form a single rectangle (contiguous block, no holes,

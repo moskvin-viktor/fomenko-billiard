@@ -18,7 +18,16 @@ pub struct Slider {
     dragging: bool,
 }
 
+impl Default for Slider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Slider {
+    const TRACK_H: f32 = 4.0;
+    const THUMB_R: f32 = 8.0;
+
     pub fn new() -> Self {
         Self {
             x: 0.0,
@@ -28,9 +37,37 @@ impl Slider {
         }
     }
 
-    pub fn update(&mut self, value: f32, range: &SecondIntegralRange, label: &str) -> Option<f32> {
-        let track_h = 4.0;
-        let thumb_r = 8.0;
+    /// Process mouse drag input and return the new value while dragging.
+    pub fn handle_input(&mut self, value: f32, range: &SecondIntegralRange) -> Option<f32> {
+        let cy = self.y + Self::TRACK_H / 2.0;
+        let thumb_x = self.x + range.fraction_of_value(value) * self.width;
+        let (mx, my) = mouse_position();
+
+        if is_mouse_button_pressed(MouseButton::Left) {
+            let dist = ((mx - thumb_x).powi(2) + (my - cy).powi(2)).sqrt();
+            if dist <= Self::THUMB_R + 4.0
+                || (mx >= self.x && mx <= self.x + self.width && (my - cy).abs() <= 12.0)
+            {
+                self.dragging = true;
+            }
+        }
+
+        if self.dragging {
+            if is_mouse_button_down(MouseButton::Left) {
+                let t = ((mx - self.x) / self.width).clamp(0.0, 1.0);
+                return Some(range.value_at_fraction(t));
+            } else {
+                self.dragging = false;
+            }
+        }
+
+        None
+    }
+
+    /// Draw the slider track, thumb, optional separatrix gap, and label.
+    pub fn draw(&self, value: f32, range: &SecondIntegralRange, label: &str) {
+        let track_h = Self::TRACK_H;
+        let thumb_r = Self::THUMB_R;
         let cy = self.y + track_h / 2.0;
 
         // Track background
@@ -81,7 +118,9 @@ impl Slider {
 
         // Label and value text
         let value_text = match range {
-            SecondIntegralRange::Angle => format!("{:.3}", value),
+            SecondIntegralRange::Angle | SecondIntegralRange::Hooke { .. } => {
+                format!("{:.3}", value)
+            }
             SecondIntegralRange::Confocal { .. } => {
                 let cf = crate::torus::ConfocalParams::standard();
                 let caustic_label = if value < cf.b { "ellipse" } else { "hyperbola" };
@@ -96,29 +135,5 @@ impl Slider {
             14.0,
             color_u8!(180, 180, 210, 200),
         );
-
-        // Mouse interaction
-        let mx = mouse_position().0;
-        let my = mouse_position().1;
-
-        if is_mouse_button_pressed(MouseButton::Left) {
-            let dist = ((mx - thumb_x).powi(2) + (my - cy).powi(2)).sqrt();
-            if dist <= thumb_r + 4.0
-                || (mx >= self.x && mx <= self.x + self.width && (my - cy).abs() <= 12.0)
-            {
-                self.dragging = true;
-            }
-        }
-
-        if self.dragging {
-            if is_mouse_button_down(MouseButton::Left) {
-                let t = ((mx - self.x) / self.width).clamp(0.0, 1.0);
-                return Some(range.value_at_fraction(t));
-            } else {
-                self.dragging = false;
-            }
-        }
-
-        None
     }
 }
