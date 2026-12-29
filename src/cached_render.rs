@@ -63,12 +63,15 @@ impl CachedSurfaceRender {
         let size = (win_w as u32, win_h as u32);
 
         // Recreate the target if the window resized.
-        if self.target.is_none() || self.size != size {
-            self.target = Some(render_target(size.0, size.1));
+        if self.size != size {
+            self.target = None;
             self.size = size;
             self.camera_key = (f32::NAN, f32::NAN, f32::NAN);
             self.geom_key = (usize::MAX, usize::MAX, u32::MAX);
         }
+        let target = self
+            .target
+            .get_or_insert_with(|| render_target(size.0, size.1));
 
         // Re-rasterize only when the camera actually moved (past a jitter
         // threshold) or the geometry changed.  Sub-pixel drag would otherwise
@@ -78,7 +81,6 @@ impl CachedSurfaceRender {
         let needs_raster = cam_changed || geom_key != self.geom_key;
 
         if needs_raster {
-            let target = self.target.as_ref().expect("render target exists");
             let (tw, th) = (self.size.0.max(1) as f32, self.size.1.max(1) as f32);
             // `cam.project` emits screen-pixel coordinates (origin top-left, y
             // down), i.e. `p.x ∈ [0, win_w]`, `p.y ∈ [0, win_h]`.  A plain
@@ -103,19 +105,17 @@ impl CachedSurfaceRender {
         }
 
         // Blit the cached texture to the screen.
-        if let Some(target) = &self.target {
-            draw_texture_ex(
-                &target.texture,
-                0.0,
-                0.0,
-                WHITE,
-                DrawTextureParams {
-                    dest_size: Some(vec2(win_w, win_h)),
-                    flip_y: true, // render targets are Y-flipped in macroquad
-                    ..Default::default()
-                },
-            );
-        }
+        draw_texture_ex(
+            &target.texture,
+            0.0,
+            0.0,
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(vec2(win_w, win_h)),
+                flip_y: true, // render targets are Y-flipped in macroquad
+                ..Default::default()
+            },
+        );
     }
 }
 

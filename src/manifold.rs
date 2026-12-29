@@ -72,23 +72,13 @@ pub enum Manifold {
     /// Pseudo-integrable table (L/T/Z): a flat torus or genus-≥2 surface.
     FlatSurface {
         trajectories: Vec<Vec<pseudo::FlatPhasePoint>>,
-        level: pseudo::Level,
+        level: Box<pseudo::Level>,
         /// `Some` at a molecule critical value: the level is the one-sided
         /// limit and the renderer should pinch/collapse the embedding.
         singular: Option<crate::bifurcation::SingularInfo>,
     },
     /// Nothing reachable at this level.
     Empty,
-}
-
-impl Manifold {
-    /// Number of connected components of a `Curve1D` (0 otherwise-shaped).
-    pub fn n_components(&self) -> u32 {
-        match self {
-            Manifold::Curve1D { circles, .. } => circles.len() as u32,
-            _ => 0,
-        }
-    }
 }
 
 /// The level → manifold table: one entry point for every confocal level.
@@ -137,7 +127,7 @@ pub fn build_manifold(domain: &Domain, lam: f32, config: &SampleConfig) -> Manif
                         .collect();
                     Manifold::FlatSurface {
                         trajectories,
-                        level,
+                        level: Box::new(level),
                         singular,
                     }
                 }

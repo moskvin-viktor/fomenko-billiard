@@ -71,19 +71,14 @@ impl DomainScale {
     /// normalised by a fraction of the containing band, so mid-band tori are
     /// untouched and every factor reaches 0 exactly at the critical level.
     pub fn morph_to_level(mut self, structure: &crate::confocal::ConfocalStructure, lam: f32) -> Self {
-        /// Fraction of the band width over which the collapse happens.
         const WINDOW: f32 = 0.35;
-        fn smoothstep(x: f32) -> f32 {
-            let x = x.clamp(0.0, 1.0);
-            x * x * (3.0 - 2.0 * x)
-        }
         // Collapse factor for distance `d` to a critical value inside a band
         // of width `w`: 0 at the critical value, 1 past the morph window.
         let factor = |d: f32, w: f32| -> f32 {
             if w <= 0.0 {
                 return 1.0;
             }
-            smoothstep(d / (WINDOW * w))
+            crate::pseudo::morph::smoothstep(d / (WINDOW * w))
         };
 
         let (a, b) = (structure.cf.a, structure.cf.b);

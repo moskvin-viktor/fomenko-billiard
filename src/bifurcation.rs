@@ -106,8 +106,9 @@ pub fn classify(domain: &Domain, cf: &ConfocalParams, lam: f32) -> PhaseManifold
     }
 
     // 3. Generic integrable level.
-    let structure = ConfocalStructure::of_domain(domain)
-        .expect("a confocal domain must have a confocal structure");
+    let Some(structure) = ConfocalStructure::of_domain(domain) else {
+        return PhaseManifold::Forbidden;
+    };
     PhaseManifold::Tori {
         regime: structure.regime(lam),
     }
@@ -141,7 +142,7 @@ pub fn degenerate_kind(domain: &Domain, cf: &ConfocalParams, lam: f32) -> Option
 /// (within 1e-4) to a molecule critical value or the death cap (the outermost
 /// hyperbola wall, where the accessible region empties).
 pub fn table_singular(tab: &Table, cf: &ConfocalParams, lam: f32) -> Option<SingularInfo> {
-    let top = *tab.hyp.last().unwrap();
+    let top = tab.hyp_max();
     let lc = if (lam - top).abs() < 1e-4 {
         top
     } else {
@@ -208,7 +209,7 @@ pub fn critical_values(domain: &Domain, cf: &ConfocalParams) -> Vec<f32> {
         // Molecule critical values from the rectilinear λ-chart table.
         vals.extend(crate::molecule::critical_values(&tab, cf, 1e-6));
         // The death cap.
-        vals.push(*tab.hyp.last().unwrap());
+        vals.push(tab.hyp_max());
     } else {
         // The ellipse wall (degenerate: the accessible annulus collapses there).
         if let Some(s) = ConfocalStructure::of_domain(domain) {

@@ -53,6 +53,8 @@ pub struct PotentialImage {
     tex: Texture2D,
     /// World bounding box `(x0, y0, x1, y1)` the texture covers.
     bbox: (f32, f32, f32, f32),
+    /// Speed range `(min, max)` over the reachable part of the table.
+    vrange: (f32, f32),
 }
 
 impl PotentialImage {
@@ -60,21 +62,30 @@ impl PotentialImage {
     pub fn new(domain: &Domain, idx: usize, k: f32, h2: f64) -> Self {
         let pts = domain.sample_boundary(96);
         let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        let (mut r2_lo, mut r2_hi) = (f64::MAX, 0.0f64);
         for p in &pts {
             x0 = x0.min(p.x);
             y0 = y0.min(p.y);
             x1 = x1.max(p.x);
             y1 = y1.max(p.y);
+            let r2 = (p.x * p.x + p.y * p.y) as f64;
+            r2_lo = r2_lo.min(r2);
+            r2_hi = r2_hi.max(r2);
+        }
+        if domain.contains(vec2(0.0, 0.0)) {
+            r2_lo = 0.0;
         }
         let (dx, dy) = ((x1 - x0).max(1e-3), (y1 - y0).max(1e-3));
         let w = 240usize;
         let h = ((w as f32 * dy / dx) as usize).clamp(24, 480);
-        let (lo, hi) = r2_range(domain);
         let kf = k as f64;
         let (vlo, vhi) = {
-            let (a, b) = (kf * lo, kf * hi);
+            let (a, b) = (kf * r2_lo, kf * r2_hi);
             (a.min(b), a.max(b))
         };
+        let speed = |r2: f64| (h2 - kf * r2).max(0.0).sqrt() as f32;
+        let (va, vb) = (speed(r2_lo), speed(r2_hi));
+        let vrange = (va.min(vb), va.max(vb));
         const RINGS: f64 = 6.0;
         let mut img = Image::gen_image_color(w as u16, h as u16, Color::new(0.0, 0.0, 0.0, 0.0));
         for j in 0..h {
@@ -109,7 +120,16 @@ impl PotentialImage {
         }
         let tex = Texture2D::from_image(&img);
         tex.set_filter(FilterMode::Linear);
-        Self { key: (idx, k.to_bits(), (h2 as f32).to_bits()), tex, bbox: (x0, y0, x1, y1) }
+        Self {
+            key: (idx, k.to_bits(), (h2 as f32).to_bits()),
+            tex,
+            bbox: (x0, y0, x1, y1),
+            vrange,
+        }
+    }
+
+    pub fn vrange(&self) -> (f32, f32) {
+        self.vrange
     }
 
     pub fn matches(&self, idx: usize, k: f32, h2: f64) -> bool {

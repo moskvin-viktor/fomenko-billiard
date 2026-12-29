@@ -207,6 +207,7 @@ pub fn draw_flat(
         return;
     }
     let light = vec3(0.4, 0.6, 0.7).normalize();
+    let basis = cam.basis();
 
     // Pre-embed each trajectory once so both the point cloud and trajectory
     // lines reuse the same 3D positions and projected coordinates.
@@ -219,7 +220,7 @@ pub fn draw_flat(
         embedded.clear();
         embedded.extend(traj.iter().map(|pt| {
             let (pos, n) = unified_with_normal(pt.u1, pt.u2, pt.sheet.0, pt.sheet.1, geo, morph);
-            let s = cam.project(pos, win_w, win_h);
+            let s = basis.project(pos, win_w, win_h);
             (pos, n, s)
         }));
 
@@ -260,7 +261,7 @@ pub fn draw_flat(
     // is a pinched torus — flag the pinch point brightly.
     if morph.handle_t < 0.05 {
         if let Some(p) = pinch_point_3d(geo, morph) {
-            let s = cam.project(p, win_w, win_h);
+            let s = basis.project(p, win_w, win_h);
             if s.z > -0.1 {
                 draw_circle(s.x, s.y, 7.0, color_u8!(255, 240, 120, 230));
                 draw_circle(s.x, s.y, 3.5, color_u8!(255, 255, 255, 255));
@@ -280,29 +281,26 @@ pub fn draw_flat_highlights(
     win_w: f32,
     win_h: f32,
 ) {
+    let basis = cam.basis();
     for traj in highlights {
         if traj.len() < 2 {
             continue;
         }
-        let embedded: Vec<Vec3> = traj
+        let embedded: Vec<(Vec3, Vec3)> = traj
             .iter()
-            .map(|pt| unified_with_normal(pt.u1, pt.u2, pt.sheet.0, pt.sheet.1, geo, morph).0)
+            .map(|pt| {
+                let p = unified_with_normal(pt.u1, pt.u2, pt.sheet.0, pt.sheet.1, geo, morph).0;
+                (p, basis.project(p, win_w, win_h))
+            })
             .collect();
         for (win, pts) in embedded.windows(2).zip(traj.windows(2)) {
-            let (pa, pb) = (win[0], win[1]);
-            if is_seam(&pts[0], &pts[1], pa, pb) {
-                // Seam — see the comment in `draw_flat`.
-                continue;
-            }
-            let sa = cam.project(pa, win_w, win_h);
-            let sb = cam.project(pb, win_w, win_h);
-            if sa.z < -0.1 || sb.z < -0.1 {
+            let ((pa, sa), (pb, sb)) = (win[0], win[1]);
+            if sa.z < -0.1 || sb.z < -0.1 || is_seam(&pts[0], &pts[1], pa, pb) {
                 continue;
             }
             draw_line(sa.x, sa.y, sb.x, sb.y, 4.0, RED);
         }
-        for &p in &embedded {
-            let s = cam.project(p, win_w, win_h);
+        for &(_, s) in &embedded {
             if s.z < -0.1 {
                 continue;
             }
@@ -325,11 +323,12 @@ pub fn draw_flat_boundary(
     if boundary.is_empty() {
         return;
     }
+    let basis = cam.basis();
     let mut pts: Vec<(Vec3, bool)> = boundary
         .iter()
         .map(|(pt, is_ca)| {
             let p = unified_with_normal(pt.u1, pt.u2, pt.sheet.0, pt.sheet.1, geo, morph).0;
-            (cam.project(p, win_w, win_h), *is_ca)
+            (basis.project(p, win_w, win_h), *is_ca)
         })
         .collect();
     pts.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));

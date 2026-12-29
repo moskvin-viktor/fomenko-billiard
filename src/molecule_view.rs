@@ -89,11 +89,11 @@ pub fn draw_strip(
     y: f32,
     width: f32,
 ) -> usize {
-    if markers.is_empty() {
+    let (Some(first), Some(last)) = (markers.first(), markers.last()) else {
         return 0;
-    }
-    let lo = markers.first().unwrap().lam;
-    let hi = markers.last().unwrap().lam;
+    };
+    let lo = first.lam;
+    let hi = last.lam;
     let span = (hi - lo).max(1e-3);
 
     // Axis line.
@@ -124,8 +124,9 @@ pub fn draw_strip(
     // below it with a label that carries no information.
     if let Some(m) = nearest(markers, current_lam) {
         if m.label != "regular" {
+            let text = format!("{value_label}={:.3}  {}", current_lam, m.label);
             draw_text(
-                &format!("{value_label}={:.3}  {}", current_lam, m.label),
+                &text,
                 sx + 8.0,
                 y + 30.0,
                 13.0,
@@ -137,28 +138,23 @@ pub fn draw_strip(
     markers.len()
 }
 
-/// The marker nearest to `current`.
-pub fn nearest(markers: &[LayerMarker], current: f32) -> Option<&LayerMarker> {
+fn nearest_index(markers: &[LayerMarker], current: f32) -> Option<usize> {
     markers
         .iter()
-        .min_by(|a, b| (a.lam - current).abs().total_cmp(&(b.lam - current).abs()))
+        .enumerate()
+        .min_by(|(_, a), (_, b)| (a.lam - current).abs().total_cmp(&(b.lam - current).abs()))
+        .map(|(i, _)| i)
+}
+
+/// The marker nearest to `current`.
+pub fn nearest(markers: &[LayerMarker], current: f32) -> Option<&LayerMarker> {
+    nearest_index(markers, current).map(|i| &markers[i])
 }
 
 /// The previous / next special layer value around `current`, wrapping.
 pub fn snap_nearest(markers: &[LayerMarker], current: f32, dir: i32) -> Option<f32> {
-    if markers.is_empty() {
-        return None;
-    }
+    let best = nearest_index(markers, current)? as i32;
     let n = markers.len() as i32;
-    let mut best = 0;
-    let mut best_d = f32::MAX;
-    for (i, m) in markers.iter().enumerate() {
-        let d = (m.lam - current).abs();
-        if d < best_d {
-            best_d = d;
-            best = i as i32;
-        }
-    }
-    let next = (best + dir + n) % n;
+    let next = (best + dir).rem_euclid(n);
     Some(markers[next as usize].lam)
 }

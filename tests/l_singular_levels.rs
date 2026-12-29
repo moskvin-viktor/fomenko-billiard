@@ -65,7 +65,7 @@ fn genus_jumps_are_singular_pinched_levels() {
         assert!((s.lc - lam).abs() < 1e-5, "λ={lam}: lc={}", s.lc);
         // The carried level is the genus-side one-sided limit: a genus surface
         // with exactly one pinch (reflex image).
-        let Level::GenusSurface { region, .. } = &level else {
+        let Level::GenusSurface { region, .. } = &*level else {
             panic!("λ={lam}: singular level must be the genus-side limit");
         };
         let pinches: usize = region.reflex_by_component.iter().map(|v| v.len()).sum();
@@ -126,7 +126,7 @@ fn band_ends_are_thin_collapsed_tori() {
             panic!("λ={lam}: band end must be a FlatSurface");
         };
         assert!(
-            matches!(level, Level::Torus { .. }),
+            matches!(*level, Level::Torus { .. }),
             "λ={lam}: band end is a (thin) torus level"
         );
         let g = level_geometry(&level);

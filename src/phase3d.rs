@@ -17,21 +17,6 @@ pub struct PhasePoint {
     pub torus_index: u32,
 }
 
-impl PhasePoint {
-    /// Unit velocity direction `(cos θ, sin θ)` reconstructed from `theta`.
-    /// Unit speed is enforced for free, matching the spec's convention.
-    pub fn velocity(&self) -> Vec2 {
-        let th = self.theta * std::f32::consts::PI;
-        vec2(th.cos(), th.sin())
-    }
-}
-
-// (The old `CriticalSheet` / `critical_phase_sheet` / `build_degenerate_orbit`
-// hardcoded a single xz-plane circle for every degenerate layer.  Degenerate
-// layers are now built by `crate::manifold::build_manifold` as
-// `Manifold::Curve1D` — circles read off the torus mapping — and drawn by
-// [`draw_curve1d`] below.)
-
 /// The stride for drawing a cloud of `n` points under a `budget` cap, so the
 /// drawn set `0, step, 2·step, …` has at most `budget` elements.
 ///
@@ -66,6 +51,40 @@ pub struct OrbitCamera3 {
     dragging: bool,
 }
 
+impl Default for OrbitCamera3 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Precomputed orthonormal camera basis for projecting many points per frame
+/// without recomputing `sin`/`cos` and `normalize()` per point.
+#[derive(Clone, Copy, Debug)]
+pub struct CameraBasis {
+    pos: Vec3,
+    right: Vec3,
+    up: Vec3,
+    look: Vec3,
+}
+
+impl CameraBasis {
+    /// Project a 3D world point to `(screen_x, screen_y, depth)`.
+    pub fn project(&self, p: Vec3, win_w: f32, win_h: f32) -> Vec3 {
+        let d = p - self.pos;
+        let sx = d.dot(self.right);
+        let sy = d.dot(self.up);
+        let sz = d.dot(self.look); // depth (negative = in front of camera)
+
+        let fov = 1.5;
+        let near = 0.1;
+        let scale = fov / (sz + near).max(0.1);
+
+        let screen_x = win_w / 2.0 + sx * scale * win_h / 2.0;
+        let screen_y = win_h / 2.0 - sy * scale * win_h / 2.0;
+        vec3(screen_x, screen_y, sz)
+    }
+}
+
 impl OrbitCamera3 {
     pub fn new() -> Self {
         Self {
@@ -84,7 +103,7 @@ impl OrbitCamera3 {
 
         // Scroll to zoom
         let scroll = mouse_wheel();
-        self.distance = (self.distance - scroll.1 * 0.3).max(1.5).min(20.0);
+        self.distance = (self.distance - scroll.1 * 0.3).clamp(1.5, 20.0);
 
         // Right-click drag to orbit
         if is_mouse_button_pressed(MouseButton::Right) {
@@ -107,39 +126,21 @@ impl OrbitCamera3 {
         }
     }
 
+    /// Precompute the camera's position and orthonormal basis once per draw.
+    pub fn basis(&self) -> CameraBasis {
+        let (se, ce) = self.elevation.sin_cos();
+        let (sa, ca) = self.azimuth.sin_cos();
+        let pos = vec3(self.distance * ce * sa, self.distance * se, self.distance * ce * ca);
+        let look = (-pos).normalize();
+        let right = look.cross(vec3(0.0, 1.0, 0.0)).normalize();
+        let up = right.cross(look).normalize();
+        CameraBasis { pos, right, up, look }
+    }
+
     /// Project a 3D point (world coordinates) to screen coordinates.
     /// Returns (screen_x, screen_y, depth) where depth is used for z-sorting.
     pub fn project(&self, p: Vec3, win_w: f32, win_h: f32) -> Vec3 {
-        // Camera position on the sphere
-        let cam_x = self.distance * self.elevation.cos() * self.azimuth.sin();
-        let cam_y = self.distance * self.elevation.sin();
-        let cam_z = self.distance * self.elevation.cos() * self.azimuth.cos();
-
-        // Look-at vector (from camera to origin)
-        let look = vec3(-cam_x, -cam_y, -cam_z).normalize();
-        // Right vector (cross of look and world up)
-        let world_up = vec3(0.0, 1.0, 0.0);
-        let right = look.cross(world_up).normalize();
-        // Up vector
-        let up = right.cross(look).normalize();
-
-        // Vector from camera to point
-        let d = p - vec3(cam_x, cam_y, cam_z);
-
-        // Project onto camera basis
-        let sx = d.dot(right);
-        let sy = d.dot(up);
-        let sz = d.dot(look); // depth (negative = in front of camera)
-
-        // Perspective projection
-        let fov = 1.5;
-        let near = 0.1;
-        let scale = fov / (sz + near).max(0.1);
-
-        let screen_x = win_w / 2.0 + sx * scale * win_h / 2.0;
-        let screen_y = win_h / 2.0 - sy * scale * win_h / 2.0;
-
-        vec3(screen_x, screen_y, sz)
+        self.basis().project(p, win_w, win_h)
     }
 
     /// A cheap fingerprint of the camera state, used to detect when the cached
@@ -153,17 +154,69 @@ impl OrbitCamera3 {
 // Phase space sampling
 // ----------------------------------------------------------------
 
+/// Ray-march a trajectory and emit `per_seg` interior samples per bounce segment.
+fn trace_samples<T>(
+    domain: &crate::domain::Domain,
+    p0: Vec2,
+    v0: Vec2,
+    max_steps: usize,
+    per_seg: usize,
+    mut emit: impl FnMut(Vec2, Vec2) -> T,
+) -> Vec<T> {
+    let mut pts = Vec::new();
+    let mut p = p0;
+    let mut v = v0;
+    for _ in 0..max_steps {
+        let speed = v.length();
+        if speed < 1e-12 {
+            break;
+        }
+        let dir = v / speed;
+        let (_t, idx, hit) = match domain.intersect(p, dir) {
+            Some(r) => r,
+            None => break,
+        };
+        for k in 0..per_seg {
+            let f = k as f32 / per_seg as f32;
+            pts.push(emit(p + (hit - p) * f, v));
+        }
+        v = domain.reflect(hit, v, idx);
+        p = hit + 1e-4 * v.normalize();
+    }
+    pts
+}
+
+/// Map a phase sample `(p, v)` onto its Liouville torus via `to_torus`,
+/// mapping the separatrix sentinel (`u32::MAX`) to torus index `0`.
+fn map_to_torus_point(
+    p: Vec2,
+    v: Vec2,
+    cf: &crate::torus::ConfocalParams,
+    bounds: (f32, Option<f32>),
+    cache: &mut crate::torus::TorusCache,
+) -> PhasePoint {
+    let sample = crate::torus::PhaseSample::new(p.x, p.y, v.x, v.y);
+    let mut params = crate::torus::TorusParams {
+        confocal: cf,
+        lam_wall: bounds.0,
+        beta: bounds.1,
+        sep_eps: 1e-9,
+        cache,
+    };
+    let (th1, th2, tidx) = crate::torus::to_torus(&sample, &mut params);
+    PhasePoint {
+        x: p.x,
+        y: p.y,
+        theta: v.y.atan2(v.x) / std::f32::consts::PI,
+        theta1: th1,
+        theta2: th2,
+        torus_index: if tidx == u32::MAX { 0 } else { tidx },
+    }
+}
+
 /// Sample a single trajectory densely, recording interior points along each
 /// segment (not just bounce points), together with the precomputed torus
 /// angles `(θ₁, θ₂, index)`.
-///
-/// This is what makes the torus surface look filled in the 3D view: sampling
-/// `per_seg` points along every segment of many trajectories sweeps out the
-/// whole 2D surface instead of leaving sparse dots at the bounces.
-///
-/// The torus mapping uses one shared `TorusCache` for the whole trajectory
-/// (the spec's "precompute per torus, not per sample" rule) so the expensive
-/// quadrature splines are built once, not per point.
 pub fn sample_trajectory_phase_dense(
     domain: &crate::domain::Domain,
     p0: Vec2,
@@ -172,66 +225,16 @@ pub fn sample_trajectory_phase_dense(
     per_seg: usize,
     bounds: (f32, Option<f32>),
 ) -> Vec<PhasePoint> {
-    let mut pts = Vec::new();
-    let mut p = p0;
-    let mut v = v0;
     let mut cache = crate::torus::TorusCache::default();
     let cf = crate::torus::ConfocalParams::standard();
-    for _ in 0..max_steps {
-        let speed = v.length();
-        if speed < 1e-12 {
-            break;
-        }
-        let dir = v / speed;
-        let (_t, idx, hit) = match domain.intersect(p, dir) {
-            Some(r) => r,
-            None => break,
-        };
-        for k in 0..per_seg {
-            let f = k as f32 / per_seg as f32;
-            let q = p + (hit - p) * f;
-            let theta = v.y.atan2(v.x) / std::f32::consts::PI;
-            let sample = crate::torus::PhaseSample::new(q.x, q.y, v.x, v.y);
-            let mut params = crate::torus::TorusParams {
-                confocal: &cf,
-                lam_wall: bounds.0,
-                beta: bounds.1,
-                sep_eps: 1e-9,
-                cache: &mut cache,
-            };
-            let (th1, th2, tidx) = crate::torus::to_torus(&sample, &mut params);
-            let tidx = if tidx == u32::MAX { 0 } else { tidx };
-            pts.push(PhasePoint {
-                x: q.x,
-                y: q.y,
-                theta,
-                theta1: th1,
-                theta2: th2,
-                torus_index: tidx,
-            });
-        }
-        v = domain.reflect(hit, v, idx);
-        p = hit + 1e-4 * v.normalize();
-    }
-    pts
+    trace_samples(domain, p0, v0, max_steps, per_seg, |q, v| {
+        map_to_torus_point(q, v, &cf, bounds, &mut cache)
+    })
 }
 
 /// Sample a trajectory for a domain with **no confocal structure** (a plain
-/// polygon like the square or L-shape polyline).
-///
-/// [`sample_trajectory_phase_dense`] maps samples through the confocal
-/// action-angle machinery (`torus::to_torus`), which solves for confocal
-/// coordinates `(λ₁, λ₂)` and caustic root tables of the *standard confocal
-/// ellipse family*. That's only meaningful for points that actually lie
-/// inside that family's domain; called on a polygon (whose points/velocities
-/// bear no relation to that ellipse family) it can extrapolate the quadrature
-/// splines far outside their built range, producing huge or discontinuous
-/// `θ₁`/`θ₂` — seen as the 3D torus view's red trajectory occasionally
-/// shooting far off the torus in long straight jumps.
-///
-/// Instead, embed with angles that are well-defined for *any* domain: the
-/// position angle about the origin and the velocity direction angle. Both are
-/// always finite and periodic, so the donut embedding stays bounded.
+/// polygon like the square or L-shape polyline), embedding with position and
+/// velocity angles so the donut embedding stays bounded.
 pub fn sample_trajectory_phase_raw(
     domain: &crate::domain::Domain,
     p0: Vec2,
@@ -239,44 +242,18 @@ pub fn sample_trajectory_phase_raw(
     max_steps: usize,
     per_seg: usize,
 ) -> Vec<PhasePoint> {
-    let mut pts = Vec::new();
-    let mut p = p0;
-    let mut v = v0;
-    for _ in 0..max_steps {
-        let speed = v.length();
-        if speed < 1e-12 {
-            break;
-        }
-        let dir = v / speed;
-        let (_t, idx, hit) = match domain.intersect(p, dir) {
-            Some(r) => r,
-            None => break,
-        };
-        for k in 0..per_seg {
-            let f = k as f32 / per_seg as f32;
-            let q = p + (hit - p) * f;
-            pts.push(PhasePoint {
-                x: q.x,
-                y: q.y,
-                theta: v.y.atan2(v.x) / std::f32::consts::PI,
-                theta1: q.y.atan2(q.x),
-                theta2: v.y.atan2(v.x),
-                torus_index: 0,
-            });
-        }
-        v = domain.reflect(hit, v, idx);
-        p = hit + 1e-4 * v.normalize();
-    }
-    pts
+    trace_samples(domain, p0, v0, max_steps, per_seg, |q, v| PhasePoint {
+        x: q.x,
+        y: q.y,
+        theta: v.y.atan2(v.x) / std::f32::consts::PI,
+        theta1: q.y.atan2(q.x),
+        theta2: v.y.atan2(v.x),
+        torus_index: 0,
+    })
 }
 
 /// Sample the full 4D phase space (x, y, vx, vy) along a trajectory,
 /// including interior points between bounces.
-///
-/// This is used to verify the invariant manifold is a 2D torus: in the full
-/// 4D phase space the two integrals H and Λ confine the motion to a 2D surface,
-/// so a dense point cloud sampled here should have 2 large PCA eigenvalues and
-/// 2 small ones.
 pub fn sample_trajectory_phase_full(
     domain: &crate::domain::Domain,
     p0: Vec2,
@@ -284,48 +261,17 @@ pub fn sample_trajectory_phase_full(
     max_steps: usize,
     per_seg: usize,
 ) -> Vec<[f32; 4]> {
-    let mut pts = Vec::new();
-    let mut p = p0;
-    let mut v = v0;
-    for _ in 0..max_steps {
-        let speed = v.length();
-        if speed < 1e-12 {
-            break;
-        }
-        let dir = v / speed;
-        let (_t, idx, hit) = match domain.intersect(p, dir) {
-            Some(r) => r,
-            None => break,
-        };
-        // Sample interior points along this segment.
-        for k in 0..per_seg {
-            let f = k as f32 / per_seg as f32;
-            let q = p + (hit - p) * f;
-            pts.push([q.x, q.y, v.x, v.y]);
-        }
-        v = domain.reflect(hit, v, idx);
-        p = hit + 1e-4 * v.normalize();
-    }
-    pts
+    trace_samples(domain, p0, v0, max_steps, per_seg, |q, v| [q.x, q.y, v.x, v.y])
 }
 
 /// A length scale for how much of the billiard the trajectory is allowed to
 /// reach at the current second integral `lam`.
-///
-/// The accessible region is the part of the domain outside the caustic
-/// `Q_Λ = 0` (the trajectory never crosses the caustic).  As Λ changes, this
-/// region swells or shrinks: near the boundary the caustic hugs the wall and
-/// only a thin annulus is reachable (small torus); when the caustic collapses
-/// inward the trajectory covers nearly the whole domain (big torus).  We
-/// measure it by the mean distance of the caustic's in-domain points from the
-/// domain centre, normalised so the torus radius tracks it.
-pub fn accessible_region_scale(domain: &crate::domain::Domain, lam: f32) -> f32 {
+pub fn accessible_region_scale(
+    domain: &crate::domain::Domain,
+    lam: f32,
+    domain_extent: f32,
+) -> f32 {
     let cf = crate::torus::ConfocalParams::standard();
-    // Degenerate caustics (Λ = b or Λ = a) collapse to a segment, where the
-    // caustic sampler is ill-defined.  Instead of jumping to a fallback size
-    // (which made the torus scale discontinuous when sweeping λ), evaluate at
-    // a λ nudged just off the degeneracy — the caustic extent is continuous
-    // there, so the returned scale varies smoothly through the critical level.
     const NUDGE: f32 = 2e-3;
     let lam = if (lam - cf.b).abs() < NUDGE {
         cf.b - NUDGE
@@ -337,9 +283,6 @@ pub fn accessible_region_scale(domain: &crate::domain::Domain, lam: f32) -> f32 
 
     let quad = crate::quadratic::confocal(cf, lam);
     let pts = quad.sample_boundary(400);
-    // The caustic's in-domain points: the accessible region is the annulus
-    // between the caustic and the boundary, so the caustic's own extent tells
-    // us how far the trajectory can reach inward.
     let mut sum = 0.0f32;
     let mut n = 0u32;
     for p in pts {
@@ -349,14 +292,10 @@ pub fn accessible_region_scale(domain: &crate::domain::Domain, lam: f32) -> f32 
         }
     }
     if n == 0 {
-        return crate::render::CachedDomain::new(domain).domain_extent;
+        return domain_extent;
     }
     let mean_r = sum / n as f32;
-    // Normalise to the domain extent so the torus fills a comparable fraction
-    // of the view; the caustic sits between the centre and the wall, so this
-    // ranges from ~0 (tiny accessible region) to ~1 (whole domain).
-    let extent = crate::render::CachedDomain::new(domain).domain_extent;
-    (mean_r / extent).clamp(0.2, 1.0) * extent
+    (mean_r / domain_extent).clamp(0.2, 1.0) * domain_extent
 }
 
 // ----------------------------------------------------------------
@@ -418,29 +357,32 @@ pub fn torus_ids(points: &[[f32; 4]], regime: crate::confocal::TorusRegime) -> V
         .collect()
 }
 
-/// Draw short, bold red trajectories on the torus so one can see where each
-/// torus's orbit actually lives on the 3D torus surface.
-///
-/// Each entry is the phase-space trace (already limited to a few bounces) of
-/// one trajectory per disconnected torus, sampled from the *same* start point
-/// as the trajectory drawn on the 2D billiard, so the two views correspond.
-pub fn draw_torus_highlights(
-    trajectories: &[Vec<PhasePoint>],
-    cam: &OrbitCamera3,
-    win_w: f32,
-    win_h: f32,
-) {
-    draw_torus_highlights_scaled(
-        trajectories,
-        cam,
-        win_w,
-        win_h,
-        &crate::torus_render::DomainScale::default(),
-    );
+/// Near-to-far depth factor `∈ [0, 1]` from projected `z` (1 = near, 0 = far).
+#[inline]
+fn depth_factor(z: f32) -> f32 {
+    let depth = (-z).clamp(0.5, 5.0);
+    1.0 - (depth - 0.5) / 4.5
 }
 
-/// [`draw_torus_highlights`] with an explicit torus scale (so the highlight
-/// tracks the domain-derived torus size).
+/// Embed and project a slice of phase points onto the torus using a precomputed
+/// camera basis.
+fn project_torus_pts(
+    pts: &[PhasePoint],
+    scale: &crate::torus_render::DomainScale,
+    basis: &CameraBasis,
+    win_w: f32,
+    win_h: f32,
+) -> Vec<Vec3> {
+    pts.iter()
+        .map(|pt| {
+            let (p, _n) = torus_embed(pt, scale, pt.torus_index);
+            basis.project(p, win_w, win_h)
+        })
+        .collect()
+}
+
+/// Draw short, bold red trajectories on the torus so one can see where each
+/// torus's orbit actually lives on the 3D torus surface.
 pub fn draw_torus_highlights_scaled(
     trajectories: &[Vec<PhasePoint>],
     cam: &OrbitCamera3,
@@ -448,6 +390,7 @@ pub fn draw_torus_highlights_scaled(
     win_h: f32,
     scale: &crate::torus_render::DomainScale,
 ) {
+    let basis = cam.basis();
     // One representative per distinct torus index (trajectories never cross
     // between tori — each `torus_index` is a disconnected accessible region).
     let mut seen: Vec<u32> = Vec::new();
@@ -461,15 +404,7 @@ pub fn draw_torus_highlights_scaled(
         }
         seen.push(idx);
 
-        // Project each sample onto its torus; `torus_index` was baked in at
-        // sampling time.
-        let projected: Vec<Vec3> = traj
-            .iter()
-            .map(|pt| {
-                let (p, _n) = torus_embed(pt, scale, pt.torus_index);
-                cam.project(p, win_w, win_h)
-            })
-            .collect();
+        let projected = project_torus_pts(traj, scale, &basis, win_w, win_h);
 
         // Bold red polyline through the consecutive samples.
         for win in projected.windows(2) {
@@ -512,28 +447,8 @@ pub fn boundary_preimage_points(
     // Map one point of the level onto the torus.  Taking a `LevelPoint` (not a
     // raw velocity) guarantees the sample is on the level `lam` being drawn.
     let mut map_velocity = |lp: &LevelPoint, is_caustic: bool| {
-        let (p, vel) = (lp.pos(), lp.vel());
-        let sample = lp.sample();
-        let mut params = crate::torus::TorusParams {
-            confocal: &cf,
-            lam_wall: bounds.0,
-            beta: bounds.1,
-            sep_eps: 1e-9,
-            cache: &mut cache,
-        };
-        let (th1, th2, tidx) = crate::torus::to_torus(&sample, &mut params);
-        let tidx = if tidx == u32::MAX { 0 } else { tidx };
-        out.push((
-            PhasePoint {
-                x: p.x,
-                y: p.y,
-                theta: vel.y.atan2(vel.x) / std::f32::consts::PI,
-                theta1: th1,
-                theta2: th2,
-                torus_index: tidx,
-            },
-            is_caustic,
-        ));
+        let pt = map_to_torus_point(lp.pos(), lp.vel(), &cf, bounds, &mut cache);
+        out.push((pt, is_caustic));
     };
 
     // Elliptic border: on the elliptic side (λc < b) the outer ellipse is a
@@ -597,20 +512,17 @@ pub fn draw_boundary_preimage(
     if preimages.is_empty() {
         return;
     }
+    let basis = cam.basis();
     // Sort by camera depth so nearer boundary points draw on top.
     let mut pts: Vec<(Vec3, u32, bool)> = preimages
         .iter()
         .map(|(pt, is_ca)| {
             let (p, _n) = torus_embed(pt, scale, pt.torus_index);
-            let s = cam.project(p, win_w, win_h);
+            let s = basis.project(p, win_w, win_h);
             (s, pt.torus_index, *is_ca)
         })
         .collect();
-    pts.sort_by(|a, b| {
-        a.0.z
-            .partial_cmp(&b.0.z)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    pts.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
 
     for (s, tidx, is_ca) in &pts {
         if s.z < -0.1 {
@@ -618,8 +530,7 @@ pub fn draw_boundary_preimage(
         }
         // Keep boundary dots bright and opaque so they stand out against the
         // dimmed interior cloud.
-        let depth = (-s.z).clamp(0.5, 5.0);
-        let alpha = (0.65 + 0.35 * (1.0 - (depth - 0.5) / 4.5)).clamp(0.4, 1.0);
+        let alpha = (0.65 + 0.35 * depth_factor(s.z)).clamp(0.4, 1.0);
         // Separate the two torus lobes by alternating brightness.
         let dim = if *tidx % 2 == 0 { 1.0 } else { 0.6 };
         let (r, g, b) = if *is_ca {
@@ -641,22 +552,7 @@ pub fn draw_boundary_preimage(
     }
 }
 
-pub fn draw_phase_trajectories(
-    trajectories: &[Vec<PhasePoint>],
-    cam: &OrbitCamera3,
-    win_w: f32,
-    win_h: f32,
-) {
-    draw_phase_trajectories_scaled(
-        trajectories,
-        cam,
-        win_w,
-        win_h,
-        &crate::torus_render::DomainScale::default(),
-    );
-}
-
-/// [`draw_phase_trajectories`] with an explicit torus scale.
+/// Draw phase-space trajectory lines on the torus with an explicit scale.
 pub fn draw_phase_trajectories_scaled(
     trajectories: &[Vec<PhasePoint>],
     cam: &OrbitCamera3,
@@ -664,38 +560,26 @@ pub fn draw_phase_trajectories_scaled(
     win_h: f32,
     scale: &crate::torus_render::DomainScale,
 ) {
+    let basis = cam.basis();
     for traj in trajectories {
         if traj.len() < 2 {
             continue;
         }
 
-        // Project all points onto the torus using the precomputed torus
-        // index (baked in at sampling time).
-        let projected: Vec<Vec3> = traj
-            .iter()
-            .map(|pt| {
-                let (p, _n) = torus_embed(pt, scale, pt.torus_index);
-                cam.project(p, win_w, win_h)
-            })
-            .collect();
+        let projected = project_torus_pts(traj, scale, &basis, win_w, win_h);
 
         // Draw segments with depth-sorted hues
         let n = projected.len();
         for (i, chunk) in projected.windows(2).enumerate() {
             let a = chunk[0];
             let b = chunk[1];
-            // Skip if behind camera
             if a.z < -0.1 || b.z < -0.1 {
                 continue;
             }
             let t = i as f32 / n as f32;
             let hue = 30.0 + t * 200.0;
-            let color = hsl_to_rgb(hue, 0.85, 0.55);
-            // Depth-based alpha
-            let depth = (-a.z.min(b.z)).clamp(0.5, 5.0);
-            let alpha = (0.4 + 0.6 * (1.0 - (depth - 0.5) / 4.5)).min(1.0);
-            let mut c = color;
-            c.a = alpha;
+            let mut c = crate::render::hsl_to_rgb(hue, 0.85, 0.55);
+            c.a = (0.4 + 0.6 * depth_factor(a.z.min(b.z))).min(1.0);
             draw_line(a.x, a.y, b.x, b.y, 1.6, c);
         }
     }
@@ -704,16 +588,6 @@ pub fn draw_phase_trajectories_scaled(
 /// Draw the closed 1D curves of a degenerate caustic level
 /// (`Manifold::Curve1D`): one circle per collapsed torus, each an ordered loop
 /// of torus-angle points.
-///
-/// Every point is embedded via [`torus_embed`] with the *same* (level-morphed)
-/// scale and per-torus offset as the regular tori, so the circles are the
-/// exact geometric limit of the collapsing tori:
-///
-/// - at λ_ell, λ = b and λ = a the morph takes `r_minor → 0`, so each circle
-///   is the equator ring the thinning torus converges onto (θ₁ is always the
-///   collapsing angle — see `torus::map`);
-/// - at λ = b the morph also takes `gap → 2·r_major`, so the two rings touch
-///   at one point — the figure-eight needs no extra positioning.
 pub fn draw_curve1d(
     circles: &[Vec<PhasePoint>],
     scale: &crate::torus_render::DomainScale,
@@ -722,21 +596,14 @@ pub fn draw_curve1d(
     win_h: f32,
 ) {
     const POINT_BUDGET: usize = 18_000;
+    let basis = cam.basis();
 
     for circle in circles {
         if circle.len() < 2 {
             continue;
         }
         let step = decimation_step(circle.len(), POINT_BUDGET);
-
-        // Project the loop points through the (morphed) torus embedding.
-        let projected: Vec<Vec3> = circle
-            .iter()
-            .map(|pt| {
-                let (p, _n) = torus_embed(pt, scale, pt.torus_index);
-                cam.project(p, win_w, win_h)
-            })
-            .collect();
+        let projected = project_torus_pts(circle, scale, &basis, win_w, win_h);
 
         // Closed polyline (last segment wraps back to the first point).
         let n = projected.len();
@@ -748,11 +615,8 @@ pub fn draw_curve1d(
             }
             let t = i as f32 / n as f32;
             let hue = 30.0 + t * 200.0;
-            let color = crate::render::hsl_to_rgb(hue, 0.85, 0.55);
-            let depth = (-a.z.min(b.z)).clamp(0.5, 5.0);
-            let alpha = (0.4 + 0.6 * (1.0 - (depth - 0.5) / 4.5)).min(1.0);
-            let mut c = color;
-            c.a = alpha;
+            let mut c = crate::render::hsl_to_rgb(hue, 0.85, 0.55);
+            c.a = (0.4 + 0.6 * depth_factor(a.z.min(b.z))).min(1.0);
             draw_line(a.x, a.y, b.x, b.y, 2.0, c);
         }
 
@@ -761,41 +625,17 @@ pub fn draw_curve1d(
             if i % step != 0 || s.z < -0.1 {
                 continue;
             }
-            let depth = (-s.z).clamp(0.5, 5.0);
-            let alpha = (0.5 + 0.3 * (1.0 - (depth - 0.5) / 4.5)).clamp(0.2, 0.9);
-            let radius = 1.6 + 0.5 * (1.0 - (depth - 0.5) / 4.5);
+            let df = depth_factor(s.z);
+            let alpha = (0.5 + 0.3 * df).clamp(0.2, 0.9);
+            let radius = 1.6 + 0.5 * df;
             let (r, g, b) = (210, 120, 240); // violet: critical/singular
             draw_circle(s.x, s.y, radius, color_u8!(r, g, b, (alpha * 255.0) as u8));
         }
     }
 }
 
-/// Draw a dense set of phase-space points as small dots, filling out the
-/// 2D Liouville torus surface.
-///
-/// Each trajectory contributes a 1D curve; the union of many trajectories at
-/// the same Λ sweeps out the full 2D torus.  In action-angle coordinates the
-/// torus is the flat product S¹ × S¹.  Here we embed it as a *standard donut*
-/// in 3D: the two angle coordinates are the position angle φ₁ = atan2(y, x)
-/// and the velocity angle φ₂ = θ = atan2(vy, vx).  Mapping (φ₁, φ₂) onto a
-/// parametrized torus makes the invariant surface visibly a torus, instead of
-/// the warped/flat-looking surface one gets from the raw (x, y, θ) embedding.
-pub fn draw_phase_points(
-    trajectories: &[Vec<PhasePoint>],
-    cam: &OrbitCamera3,
-    win_w: f32,
-    win_h: f32,
-) {
-    draw_phase_points_scaled(
-        trajectories,
-        cam,
-        win_w,
-        win_h,
-        &crate::torus_render::DomainScale::default(),
-    );
-}
-
-/// [`draw_phase_points`] with an explicit torus scale.
+/// Draw a dense set of phase-space points as Lambert-shaded dots on the torus
+/// surface, using the precomputed `(θ₁, θ₂)` angles via [`torus_embed`].
 pub fn draw_phase_points_scaled(
     trajectories: &[Vec<PhasePoint>],
     cam: &OrbitCamera3,
@@ -803,13 +643,11 @@ pub fn draw_phase_points_scaled(
     win_h: f32,
     scale: &crate::torus_render::DomainScale,
 ) {
-    // Bound the per-raster point count so orbiting doesn't freeze the app.  A
-    // large cloud is decimated with a uniform stride; the budget keeps the
-    // profiled ~150K-draw_circle wall down to an interactive rate while
-    // preserving spatial coverage.
     const POINT_BUDGET: usize = 18_000;
     let total: usize = trajectories.iter().map(|t| t.len()).sum();
     let step = decimation_step(total, POINT_BUDGET);
+    let basis = cam.basis();
+    let light = vec3(0.4, 0.6, 0.7).normalize();
 
     for traj in trajectories {
         for (pt_idx, pt) in traj.iter().enumerate() {
@@ -817,25 +655,18 @@ pub fn draw_phase_points_scaled(
                 continue;
             }
             let (p, normal) = torus_embed(pt, scale, pt.torus_index);
-            let s = cam.project(p, win_w, win_h);
+            let s = basis.project(p, win_w, win_h);
             if s.z < -0.1 {
                 continue;
             }
 
-            // Lambertian shading: brightness ∝ max(0, n · light).  This makes
-            // the 3D curvature of the torus visible instead of a flat color.
-            // The interior cloud is deliberately kept dim so the boundary
-            // preimage (walls/caustic) drawn on top stays clearly visible.
-            let light = vec3(0.4, 0.6, 0.7).normalize();
             let lambert = (normal.dot(light)).max(0.0);
             let shade = 0.16 + 0.38 * lambert;
 
-            // Depth-based alpha and size (interior kept semi-transparent).
-            let depth = (-s.z).clamp(0.5, 5.0);
-            let alpha = (0.22 + 0.35 * (1.0 - (depth - 0.5) / 4.5)).clamp(0.05, 0.6);
-            let radius = 1.4 + 0.6 * (1.0 - (depth - 0.5) / 4.5);
+            let df = depth_factor(s.z);
+            let alpha = (0.22 + 0.35 * df).clamp(0.05, 0.6);
+            let radius = 1.4 + 0.6 * df;
 
-            // Warm base color, scaled by the lighting (dimmer than before).
             let r = (255.0 * shade) as u8;
             let g = (170.0 * shade) as u8;
             let b = (90.0 * shade) as u8;
@@ -846,24 +677,25 @@ pub fn draw_phase_points_scaled(
 
 /// Draw the 3D axes and a bounding box to give spatial context.
 pub fn draw_axes(cam: &OrbitCamera3, win_w: f32, win_h: f32, domain_extent: f32) {
+    let basis = cam.basis();
     let scale = 1.0 / domain_extent.max(0.5);
     let axis_len = 1.3;
 
     // X axis (red)
-    let x0 = cam.project(vec3(0.0, 0.0, 0.0), win_w, win_h);
-    let x1 = cam.project(vec3(axis_len, 0.0, 0.0), win_w, win_h);
+    let x0 = basis.project(vec3(0.0, 0.0, 0.0), win_w, win_h);
+    let x1 = basis.project(vec3(axis_len, 0.0, 0.0), win_w, win_h);
     if x0.z > -0.1 && x1.z > -0.1 {
         draw_line(x0.x, x0.y, x1.x, x1.y, 2.0, RED);
     }
 
     // Y axis (green)
-    let y1 = cam.project(vec3(0.0, axis_len, 0.0), win_w, win_h);
+    let y1 = basis.project(vec3(0.0, axis_len, 0.0), win_w, win_h);
     if x0.z > -0.1 && y1.z > -0.1 {
         draw_line(x0.x, x0.y, y1.x, y1.y, 2.0, GREEN);
     }
 
     // Z axis (blue) — velocity direction
-    let z1 = cam.project(vec3(0.0, 0.0, axis_len), win_w, win_h);
+    let z1 = basis.project(vec3(0.0, 0.0, axis_len), win_w, win_h);
     if x0.z > -0.1 && z1.z > -0.1 {
         draw_line(x0.x, x0.y, z1.x, z1.y, 2.0, BLUE);
     }
@@ -878,33 +710,15 @@ pub fn draw_axes(cam: &OrbitCamera3, win_w: f32, win_h: f32, domain_extent: f32)
     let grid_size = domain_extent * scale;
     for i in 0..=grid_n {
         let t = -grid_size + 2.0 * grid_size * i as f32 / grid_n as f32;
-        // Line along x at fixed y, z=0
-        let a = cam.project(vec3(t, -grid_size, 0.0), win_w, win_h);
-        let b = cam.project(vec3(t, grid_size, 0.0), win_w, win_h);
+        let a = basis.project(vec3(t, -grid_size, 0.0), win_w, win_h);
+        let b = basis.project(vec3(t, grid_size, 0.0), win_w, win_h);
         if a.z > -0.1 && b.z > -0.1 {
             draw_line(a.x, a.y, b.x, b.y, 0.5, color_u8!(80, 80, 120, 60));
         }
-        // Line along y at fixed x, z=0
-        let a = cam.project(vec3(-grid_size, t, 0.0), win_w, win_h);
-        let b = cam.project(vec3(grid_size, t, 0.0), win_w, win_h);
+        let a = basis.project(vec3(-grid_size, t, 0.0), win_w, win_h);
+        let b = basis.project(vec3(grid_size, t, 0.0), win_w, win_h);
         if a.z > -0.1 && b.z > -0.1 {
             draw_line(a.x, a.y, b.x, b.y, 0.5, color_u8!(80, 80, 120, 60));
         }
     }
-}
-
-fn hsl_to_rgb(hue: f32, s: f32, l: f32) -> Color {
-    let h = hue / 360.0;
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - ((h * 6.0) % 2.0 - 1.0).abs());
-    let m = l - c / 2.0;
-    let (r, g, b) = match (h * 6.0).floor() as i32 % 6 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    Color::new(r + m, g + m, b + m, 1.0)
 }
