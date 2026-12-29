@@ -58,7 +58,8 @@ impl LevelPoint {
     fn new(pos: Vec2, dir: Vec2, lambda: f32, cf: &ConfocalParams) -> Self {
         let vel = dir.normalize();
         debug_assert!(
-            (crate::torus::caustic(&PhaseSample::new(pos.x, pos.y, vel.x, vel.y), cf) - lambda).abs()
+            (crate::torus::caustic(&PhaseSample::new(pos.x, pos.y, vel.x, vel.y), cf) - lambda)
+                .abs()
                 <= 1e-3 * (1.0 + pos.length_squared()),
             "LevelPoint off its level: pos={pos:?} vel={vel:?} Λ={lambda}"
         );
@@ -76,7 +77,10 @@ impl LevelPoint {
     /// The same point moving the other way — still on the level (`F` is even
     /// in `v`).
     pub fn reversed(&self) -> Self {
-        Self { vel: -self.vel, ..*self }
+        Self {
+            vel: -self.vel,
+            ..*self
+        }
     }
 
     pub fn pos(&self) -> Vec2 {
@@ -96,7 +100,8 @@ impl LevelPoint {
     /// the caustic, where two sheets merge, or on an axis fold).
     pub fn sheet(&self, cf: &ConfocalParams) -> Option<Sheet> {
         let (l1, l2) = crate::torus::confocal(self.pos.x, self.pos.y, cf);
-        let g = |l: f32| self.pos.x * (cf.b - l) * self.vel.x + self.pos.y * (cf.a - l) * self.vel.y;
+        let g =
+            |l: f32| self.pos.x * (cf.b - l) * self.vel.x + self.pos.y * (cf.a - l) * self.vel.y;
         let sign = |v: f32| {
             if v > 1e-6 {
                 Some(Sign::Plus)
@@ -106,7 +111,10 @@ impl LevelPoint {
                 None
             }
         };
-        Some(Sheet { g1: sign(g(l1))?, g2: sign(g(l2))? })
+        Some(Sheet {
+            g1: sign(g(l1))?,
+            g2: sign(g(l2))?,
+        })
     }
 }
 
@@ -143,7 +151,8 @@ pub fn fibre(pos: Vec2, lambda: f32, cf: &ConfocalParams) -> Fibre {
     let cc = a - lambda - x * x;
     let cb = x * y;
     let q = crate::geom::q(a, b, lambda, (x, y));
-    let scale = ((b - lambda) * x * x).abs() + ((a - lambda) * y * y).abs()
+    let scale = ((b - lambda) * x * x).abs()
+        + ((a - lambda) * y * y).abs()
         + ((a - lambda) * (b - lambda)).abs();
     let tol = CAUSTIC_EPS * scale.max(1e-12);
     if q < -tol {
@@ -198,13 +207,18 @@ mod tests {
         let on = vec2((cf.a - 0.5).sqrt(), 0.0);
         assert!(matches!(fibre(on, 0.5, &cf), Fibre::Two(_)));
         // A focus on the separatrix: every direction.
-        assert_eq!(fibre(vec2((cf.a - cf.b).sqrt(), 0.0), cf.b, &cf), Fibre::Focus);
+        assert_eq!(
+            fibre(vec2((cf.a - cf.b).sqrt(), 0.0), cf.b, &cf),
+            Fibre::Focus
+        );
     }
 
     #[test]
     fn four_points_are_four_sheets() {
         let cf = ConfocalParams::standard();
-        let Fibre::Four(pts) = fibre(vec2(0.6, 0.7), 2.2, &cf) else { panic!("four") };
+        let Fibre::Four(pts) = fibre(vec2(0.6, 0.7), 2.2, &cf) else {
+            panic!("four")
+        };
         let mut sheets: Vec<_> = pts.iter().map(|p| p.sheet(&cf).unwrap()).collect();
         sheets.sort();
         sheets.dedup();

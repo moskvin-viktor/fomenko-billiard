@@ -25,7 +25,10 @@ fn up(x: f64) -> f64 {
 impl I {
     /// An exact point (every `f32` is an exact `f64`).
     pub fn pt(x: f32) -> Self {
-        Self { lo: x as f64, hi: x as f64 }
+        Self {
+            lo: x as f64,
+            hi: x as f64,
+        }
     }
     pub fn contains(self, x: f64) -> bool {
         self.lo <= x && x <= self.hi
@@ -34,7 +37,10 @@ impl I {
         self.hi - self.lo
     }
     fn widen(lo: f64, hi: f64) -> Self {
-        Self { lo: down(lo), hi: up(hi) }
+        Self {
+            lo: down(lo),
+            hi: up(hi),
+        }
     }
 }
 
@@ -53,24 +59,46 @@ impl Sub for I {
 impl Mul for I {
     type Output = I;
     fn mul(self, o: I) -> I {
-        let p = [self.lo * o.lo, self.lo * o.hi, self.hi * o.lo, self.hi * o.hi];
-        I::widen(p.iter().cloned().fold(f64::INFINITY, f64::min), p.iter().cloned().fold(f64::NEG_INFINITY, f64::max))
+        let p = [
+            self.lo * o.lo,
+            self.lo * o.hi,
+            self.hi * o.lo,
+            self.hi * o.hi,
+        ];
+        I::widen(
+            p.iter().cloned().fold(f64::INFINITY, f64::min),
+            p.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        )
     }
 }
 impl Div for I {
     type Output = I;
     fn div(self, o: I) -> I {
         if o.lo <= 0.0 && 0.0 <= o.hi {
-            return I { lo: f64::NEG_INFINITY, hi: f64::INFINITY };
+            return I {
+                lo: f64::NEG_INFINITY,
+                hi: f64::INFINITY,
+            };
         }
-        let p = [self.lo / o.lo, self.lo / o.hi, self.hi / o.lo, self.hi / o.hi];
-        I::widen(p.iter().cloned().fold(f64::INFINITY, f64::min), p.iter().cloned().fold(f64::NEG_INFINITY, f64::max))
+        let p = [
+            self.lo / o.lo,
+            self.lo / o.hi,
+            self.hi / o.lo,
+            self.hi / o.hi,
+        ];
+        I::widen(
+            p.iter().cloned().fold(f64::INFINITY, f64::min),
+            p.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        )
     }
 }
 impl Neg for I {
     type Output = I;
     fn neg(self) -> I {
-        I { lo: -self.hi, hi: -self.lo }
+        I {
+            lo: -self.hi,
+            hi: -self.lo,
+        }
     }
 }
 
@@ -80,7 +108,10 @@ impl Real for I {
     }
     fn sqrt(self) -> Self {
         assert!(self.hi >= 0.0, "sqrt of a negative interval {self:?}");
-        I { lo: down(self.lo.max(0.0).sqrt()).max(0.0), hi: up(self.hi.sqrt()) }
+        I {
+            lo: down(self.lo.max(0.0).sqrt()).max(0.0),
+            hi: up(self.hi.sqrt()),
+        }
     }
     fn abs(self) -> Self {
         if self.lo >= 0.0 {
@@ -88,21 +119,31 @@ impl Real for I {
         } else if self.hi <= 0.0 {
             -self
         } else {
-            I { lo: 0.0, hi: (-self.lo).max(self.hi) }
+            I {
+                lo: 0.0,
+                hi: (-self.lo).max(self.hi),
+            }
         }
     }
     fn signum(self) -> Self {
         I::lit(if self.val() >= 0.0 { 1.0 } else { -1.0 })
     }
     fn max0(self) -> Self {
-        I { lo: self.lo.max(0.0), hi: self.hi.max(0.0) }
+        I {
+            lo: self.lo.max(0.0),
+            hi: self.hi.max(0.0),
+        }
     }
     fn val(self) -> f64 {
         0.5 * (self.lo + self.hi)
     }
     fn powi(self, n: u32) -> Self {
         // Even powers of an interval straddling 0 are ≥ 0: use |x|.
-        let base = if n % 2 == 0 { self.abs() } else { self };
+        let base = if n.is_multiple_of(2) {
+            self.abs()
+        } else {
+            self
+        };
         let mut r = I::lit(1.0);
         for _ in 0..n {
             r = r * base;

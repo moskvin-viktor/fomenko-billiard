@@ -5,9 +5,7 @@
 
 use billiards::manifold::{build_manifold, Manifold, SampleConfig};
 use billiards::molecule::TransitionKind;
-use billiards::pseudo::{
-    classify_level, flat_morph, level_geometry, sheets, unified_embed, Level,
-};
+use billiards::pseudo::{classify_level, flat_morph, level_geometry, sheets, unified_embed, Level};
 use billiards::table::Table;
 use billiards::torus::ConfocalParams;
 

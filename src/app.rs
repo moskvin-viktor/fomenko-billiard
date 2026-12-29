@@ -657,11 +657,13 @@ impl App {
         let step = ANIM_SPEED * get_frame_time();
 
         if let Some((lo, hi)) = self.hooke_range() {
-            (self.second_int, self.anim_dir) = bounce_step(self.second_int, self.anim_dir, step, lo, hi);
+            (self.second_int, self.anim_dir) =
+                bounce_step(self.second_int, self.anim_dir, step, lo, hi);
         } else if self.configs[self.idx].is_confocal {
             let range = LambdaRange::of_domain(&self.configs[self.idx].domain);
             let (ell_min, ell_max, hyp_min, hyp_max) = range.animation_bounds();
-            let (mut next, dir) = bounce_step(self.second_int, self.anim_dir, step, ell_min, hyp_max);
+            let (mut next, dir) =
+                bounce_step(self.second_int, self.anim_dir, step, ell_min, hyp_max);
             if next >= ell_max && next <= hyp_min {
                 next = if dir > 0.0 { hyp_min } else { ell_max };
             }
@@ -758,13 +760,8 @@ impl App {
         );
         draw_text(&info, 12.0, 28.0, 18.0, color_u8!(200, 200, 220, 220));
         if self.hooke_k != 0.0 {
-            draw_text(
-                &self.hooke_line(),
-                12.0,
-                50.0,
-                18.0,
-                color_u8!(200, 200, 220, 220),
-            );
+            let hooke = self.hooke_line();
+            draw_text(&hooke, 12.0, 50.0, 18.0, color_u8!(200, 200, 220, 220));
             // Higher-genus surfaces have no torus angles: say so.
             if let Some(summary) = &self.view.hooke_summary {
                 if self.view.scene_3d.is_empty_surface() {

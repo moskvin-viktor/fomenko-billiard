@@ -148,11 +148,7 @@ pub fn unified_with_normal(
         let tm = sg2 * PI * (lu2 / h2);
         let (st, ct) = tt.sin_cos();
         let (sm, cm) = tm.sin_cos();
-        let pos = vec3(
-            (r_major + r * ct) * cm,
-            (r_major + r * ct) * sm,
-            r * st,
-        );
+        let pos = vec3((r_major + r * ct) * cm, (r_major + r * ct) * sm, r * st);
         let n = vec3(ct * cm, ct * sm, st);
         return (pos, n);
     }
@@ -283,7 +279,11 @@ mod tests {
             "death: tube_collapse = {}",
             m1.tube_collapse
         );
-        assert!(mm.tube_collapse > 0.95, "mid: tube_collapse = {}", mm.tube_collapse);
+        assert!(
+            mm.tube_collapse > 0.95,
+            "mid: tube_collapse = {}",
+            mm.tube_collapse
+        );
     }
 
     /// At handle_t → 0, handle points collapse onto the *main lobe's own
@@ -372,8 +372,8 @@ mod tests {
                 // Seam points only: mirrored coordinates coincide there.
                 let p = unified_embed(u1, u2, s1, s2, &g, &m);
                 let same_u1_seam = (u1 - g.origin.0).abs() < 1e-6;
-                let same_u2_seam = (u2 - g.origin.1).abs() < 1e-6
-                    || (u2 - g.origin.1 - g.u2_extent).abs() < 1e-6;
+                let same_u2_seam =
+                    (u2 - g.origin.1).abs() < 1e-6 || (u2 - g.origin.1 - g.u2_extent).abs() < 1e-6;
                 if (s1 == 1 || same_u1_seam) && (s2 == 1 || same_u2_seam) {
                     assert!(
                         (p - base).length() < 1e-4,

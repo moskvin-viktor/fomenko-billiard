@@ -69,7 +69,10 @@ impl Oval {
     /// Validate and build. `hi` must be a root and the interval must not
     /// collapse or sit on a double root of `P`.
     fn new(lo: End, hi: End, roots: [f32; 3]) -> Option<Self> {
-        debug_assert!(hi.is_root(), "an oval's upper end is always a turn or a fold");
+        debug_assert!(
+            hi.is_root(),
+            "an oval's upper end is always a turn or a fold"
+        );
         let (l, h) = (lo.lambda(), hi.lambda());
         if h - l <= ROOT_EPS {
             return None;
@@ -103,7 +106,11 @@ impl Oval {
     /// `None` when the interval collapses (e.g. the caustic on the wall,
     /// `Λ = λ_wall`, or `Λ ≤ λ_wall`: no motion), or at the separatrix.
     pub fn lambda1(cf: &ConfocalParams, lc: f32, lam_wall: f32) -> Option<Self> {
-        let hi = if lc < cf.b { End::Turn(lc) } else { End::Fold(cf.b) };
+        let hi = if lc < cf.b {
+            End::Turn(lc)
+        } else {
+            End::Fold(cf.b)
+        };
         Self::new(End::Wall(lam_wall), hi, [cf.a, cf.b, lc])
     }
 
@@ -175,10 +182,19 @@ mod tests {
 
     #[test]
     fn degenerate_intervals_are_none() {
-        assert!(Oval::lambda1(&cf(), 0.5, 0.5).is_none(), "caustic on the wall");
-        assert!(Oval::lambda1(&cf(), 0.3, 0.5).is_none(), "caustic outside the wall");
+        assert!(
+            Oval::lambda1(&cf(), 0.5, 0.5).is_none(),
+            "caustic on the wall"
+        );
+        assert!(
+            Oval::lambda1(&cf(), 0.3, 0.5).is_none(),
+            "caustic outside the wall"
+        );
         assert!(Oval::lambda1(&cf(), 1.0, 0.0).is_none(), "separatrix");
-        assert!(Oval::lambda2(&cf(), 0.5, None).is_none(), "full ellipse: λ₂ circulates");
+        assert!(
+            Oval::lambda2(&cf(), 0.5, None).is_none(),
+            "full ellipse: λ₂ circulates"
+        );
     }
 
     #[test]

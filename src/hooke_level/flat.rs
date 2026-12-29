@@ -1,9 +1,9 @@
 //! Flat (translation-surface) data and morph parameters for in-quadrant Hooke
 //! tables.
 
+use super::chart_point;
 use super::libration::{Fold, LevelInfo, Libration};
 use super::view::{boundary_states, sample_hooke_trace};
-use super::chart_point;
 use crate::domain::Domain;
 use crate::pseudo::morph::smoothstep;
 use crate::pseudo::{FlatMorph, FlatPhasePoint, LevelGeometry};
@@ -64,14 +64,8 @@ pub(crate) fn flat_data(
 
     // Geometry from the component's cells (as `pseudo::level_geometry`):
     // spine up to the reflex line, handle beyond it over the attach band.
-    let inc = |i: usize, j: usize| {
-        g.labels
-            .get(i)
-            .and_then(|r| r.get(j))
-            .copied()
-            .flatten()
-            == Some(c)
-    };
+    let inc =
+        |i: usize, j: usize| g.labels.get(i).and_then(|r| r.get(j)).copied().flatten() == Some(c);
     let (nx, ny) = (g.xs.len() - 1, g.ys.len() - 1);
     let (mut a1, mut b1, mut a2, mut b2) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
     for i in 0..nx {

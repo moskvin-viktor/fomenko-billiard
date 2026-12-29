@@ -32,7 +32,6 @@ fn window_conf() -> Conf {
         },
         ..Default::default()
     }
-    .into()
 }
 
 #[macroquad::main(window_conf)]

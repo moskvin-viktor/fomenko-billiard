@@ -6,7 +6,13 @@ use macroquad::prelude::*;
 /// wall extent (e.g. α₂ < λc < b for the standard L, see
 /// `confocal::table_wall_fallback_starts`) — on the real wall that bounds
 /// the accessible region instead.
-fn on_caustic_or_wall(p: Vec2, domain: &domain::Domain, cf: &ConfocalParams, lam: f32, q: f32) -> bool {
+fn on_caustic_or_wall(
+    p: Vec2,
+    domain: &domain::Domain,
+    cf: &ConfocalParams,
+    lam: f32,
+    q: f32,
+) -> bool {
     if q.abs() < 1e-3 {
         return true;
     }
@@ -68,8 +74,7 @@ fn point_inside(p: Vec2, domain: &domain::Domain) -> bool {
     // Inside the hyperbola strip: Q_λ_hyp(p) > 0 (between the sheets).
     let h_val = (bb - lambda_hyp) * p.x * p.x + (aa - lambda_hyp) * p.y * p.y
         - (aa - lambda_hyp) * (bb - lambda_hyp);
-    let between_hyp = h_val > 0.0;
-    between_hyp
+    h_val > 0.0
 }
 
 /// Generate a trajectory and check every bounce point is inside the domain.

@@ -74,8 +74,14 @@ impl Flight {
         let (c, s) = self.propagator(t);
         let k = self.k();
         (
-            (spec::flow_pos(c, s, p.0, v.0), spec::flow_pos(c, s, p.1, v.1)),
-            (spec::flow_vel(k, c, s, p.0, v.0), spec::flow_vel(k, c, s, p.1, v.1)),
+            (
+                spec::flow_pos(c, s, p.0, v.0),
+                spec::flow_pos(c, s, p.1, v.1),
+            ),
+            (
+                spec::flow_vel(k, c, s, p.0, v.0),
+                spec::flow_vel(k, c, s, p.1, v.1),
+            ),
         )
     }
 
@@ -166,7 +172,11 @@ pub(crate) fn quadratic_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
         return vec![];
     }
     if a.abs() <= 1e-14 * scale {
-        return if b.abs() <= 1e-14 * scale { vec![] } else { vec![-c / b] };
+        return if b.abs() <= 1e-14 * scale {
+            vec![]
+        } else {
+            vec![-c / b]
+        };
     }
     let disc = b * b - 4.0 * a * c;
     if disc < 0.0 {
@@ -225,25 +235,27 @@ pub struct Hit {
 }
 
 /// First hit of a flight with one boundary segment: `(t, position, velocity)`.
-pub fn segment_hit(
-    seg: &Segment,
-    flight: Flight,
-    p: (f64, f64),
-    v: (f64, f64),
-) -> Option<Hit> {
+pub fn segment_hit(seg: &Segment, flight: Flight, p: (f64, f64), v: (f64, f64)) -> Option<Hit> {
     let k = flight.k();
     match seg {
         Segment::Quad { curve, a, b } => {
-            let (ca, cb, mu) = (curve.a_param as f64, curve.b_param as f64, curve.lambda as f64);
+            let (ca, cb, mu) = (
+                curve.a_param as f64,
+                curve.b_param as f64,
+                curve.lambda as f64,
+            );
             let e = (ca - mu) * (cb - mu);
             let qa = spec::hit_a(ca, cb, mu, p.0, p.1) - e;
             let qb = spec::hit_b(ca, cb, mu, p.0, p.1, v.0, v.1);
             let qc = spec::hit_d(ca, cb, mu, v.0, v.1) - k * e;
-            flight.quadratic_form_roots(qa, qb, qc).into_iter().find_map(|t| {
-                let (hp, hv) = flight.advance(p, v, t);
-                let hit = vec2(hp.0 as f32, hp.1 as f32);
-                crate::domain::on_arc(hit, *a, *b, curve).then_some(Hit { t, p: hp, v: hv })
-            })
+            flight
+                .quadratic_form_roots(qa, qb, qc)
+                .into_iter()
+                .find_map(|t| {
+                    let (hp, hv) = flight.advance(p, v, t);
+                    let hit = vec2(hp.0 as f32, hp.1 as f32);
+                    crate::domain::on_arc(hit, *a, *b, curve).then_some(Hit { t, p: hp, v: hv })
+                })
         }
         Segment::Line { a, b } => {
             let (ax, ay, bx, by) = (a.x as f64, a.y as f64, b.x as f64, b.y as f64);
@@ -256,7 +268,9 @@ pub fn segment_hit(
             flight.linear_roots(m, n, c).into_iter().find_map(|t| {
                 let (hp, hv) = flight.advance(p, v, t);
                 let s = ((hp.0 - ax) * dx + (hp.1 - ay) * dy) / len2;
-                (-1e-9..=1.0 + 1e-9).contains(&s).then_some(Hit { t, p: hp, v: hv })
+                (-1e-9..=1.0 + 1e-9)
+                    .contains(&s)
+                    .then_some(Hit { t, p: hp, v: hv })
             })
         }
     }
@@ -280,7 +294,9 @@ impl Arc {
     pub fn sample(&self, n: usize) -> Vec<Vec2> {
         (0..=n)
             .map(|i| {
-                let (q, _) = self.flight.advance(self.p, self.v, self.t * i as f64 / n as f64);
+                let (q, _) = self
+                    .flight
+                    .advance(self.p, self.v, self.t * i as f64 / n as f64);
                 vec2(q.0 as f32, q.1 as f32)
             })
             .collect()
@@ -291,12 +307,19 @@ impl Arc {
 fn reflect64(seg: &Segment, p: (f64, f64), v: (f64, f64)) -> (f64, f64) {
     let (nx, ny) = match seg {
         Segment::Quad { curve, .. } => {
-            let (ca, cb, mu) = (curve.a_param as f64, curve.b_param as f64, curve.lambda as f64);
+            let (ca, cb, mu) = (
+                curve.a_param as f64,
+                curve.b_param as f64,
+                curve.lambda as f64,
+            );
             (spec::grad_x(cb, mu, p.0), spec::grad_y(ca, mu, p.1))
         }
         Segment::Line { a, b } => (-(b.y - a.y) as f64, (b.x - a.x) as f64),
     };
-    (spec::reflect_x(nx, ny, v.0, v.1), spec::reflect_y(nx, ny, v.0, v.1))
+    (
+        spec::reflect_x(nx, ny, v.0, v.1),
+        spec::reflect_y(nx, ny, v.0, v.1),
+    )
 }
 
 /// Trace a ball in the potential `½k(x² + y²)` for up to `max_steps` bounces
@@ -321,7 +344,12 @@ pub fn trace(domain: &Domain, p: Vec2, v: Vec2, k: f32, max_steps: usize) -> Vec
         }
         let Some((idx, Hit { t, p: hp, v: hv })) = best else {
             if let Some(period) = flight.period() {
-                arcs.push(Arc { p, v, t: period, flight });
+                arcs.push(Arc {
+                    p,
+                    v,
+                    t: period,
+                    flight,
+                });
             }
             break;
         };

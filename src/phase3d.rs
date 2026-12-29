@@ -130,11 +130,20 @@ impl OrbitCamera3 {
     pub fn basis(&self) -> CameraBasis {
         let (se, ce) = self.elevation.sin_cos();
         let (sa, ca) = self.azimuth.sin_cos();
-        let pos = vec3(self.distance * ce * sa, self.distance * se, self.distance * ce * ca);
+        let pos = vec3(
+            self.distance * ce * sa,
+            self.distance * se,
+            self.distance * ce * ca,
+        );
         let look = (-pos).normalize();
         let right = look.cross(vec3(0.0, 1.0, 0.0)).normalize();
         let up = right.cross(look).normalize();
-        CameraBasis { pos, right, up, look }
+        CameraBasis {
+            pos,
+            right,
+            up,
+            look,
+        }
     }
 
     /// Project a 3D point (world coordinates) to screen coordinates.
@@ -261,7 +270,9 @@ pub fn sample_trajectory_phase_full(
     max_steps: usize,
     per_seg: usize,
 ) -> Vec<[f32; 4]> {
-    trace_samples(domain, p0, v0, max_steps, per_seg, |q, v| [q.x, q.y, v.x, v.y])
+    trace_samples(domain, p0, v0, max_steps, per_seg, |q, v| {
+        [q.x, q.y, v.x, v.y]
+    })
 }
 
 /// A length scale for how much of the billiard the trajectory is allowed to

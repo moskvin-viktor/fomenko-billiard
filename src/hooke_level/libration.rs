@@ -84,13 +84,29 @@ impl Libration {
         let phi = if up { u } else { 2.0 - u };
         let th = match self.fold {
             Fold::None => PI * phi,
-            Fold::Hi => PI / 2.0 * phi + if (sigma < 0.0) ^ (phi >= 1.0) { PI } else { 0.0 },
+            Fold::Hi => {
+                PI / 2.0 * phi
+                    + if (sigma < 0.0) ^ (phi >= 1.0) {
+                        PI
+                    } else {
+                        0.0
+                    }
+            }
             Fold::Lo => {
                 let psi = (phi + 1.0) % 2.0;
-                PI / 2.0 * psi + if (sigma < 0.0) ^ (psi >= 1.0) { PI } else { 0.0 }
+                PI / 2.0 * psi
+                    + if (sigma < 0.0) ^ (psi >= 1.0) {
+                        PI
+                    } else {
+                        0.0
+                    }
             }
             Fold::Both => {
-                let f = if quadrant.is_multiple_of(2) { u } else { 1.0 - u };
+                let f = if quadrant.is_multiple_of(2) {
+                    u
+                } else {
+                    1.0 - u
+                };
                 PI / 2.0 * (quadrant as f64 + f)
             }
         };

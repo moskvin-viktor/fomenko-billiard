@@ -23,9 +23,9 @@ pub(crate) fn sample_hooke_trace<T>(
     let mut out = Vec::new();
     for arc in crate::hooke::trace(domain, start.0, start.1, k, bounces) {
         for i in 0..per_arc {
-            let (q, w) = arc
-                .flight
-                .advance(arc.p, arc.v, arc.t * (i as f64 + 0.5) / per_arc as f64);
+            let (q, w) =
+                arc.flight
+                    .advance(arc.p, arc.v, arc.t * (i as f64 + 0.5) / per_arc as f64);
             if let Some(item) = emit(q, w) {
                 out.push(item);
             }
@@ -172,16 +172,23 @@ pub fn phase_trace(
     bounces: usize,
     per_arc: usize,
 ) -> Vec<PhasePoint> {
-    sample_hooke_trace(domain, start, info.level.k as f32, bounces, per_arc, |q, w| {
-        info.angles(q.0, q.1, w.0, w.1).map(|(t1, t2)| PhasePoint {
-            x: q.0 as f32,
-            y: q.1 as f32,
-            theta: (w.1.atan2(w.0) / PI) as f32,
-            theta1: t1 as f32,
-            theta2: t2 as f32,
-            torus_index: key_index,
-        })
-    })
+    sample_hooke_trace(
+        domain,
+        start,
+        info.level.k as f32,
+        bounces,
+        per_arc,
+        |q, w| {
+            info.angles(q.0, q.1, w.0, w.1).map(|(t1, t2)| PhasePoint {
+                x: q.0 as f32,
+                y: q.1 as f32,
+                theta: (w.1.atan2(w.0) / PI) as f32,
+                theta1: t1 as f32,
+                theta2: t2 as f32,
+                torus_index: key_index,
+            })
+        },
+    )
 }
 
 /// What the app draws for a Hooke level.

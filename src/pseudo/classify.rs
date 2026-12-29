@@ -273,11 +273,7 @@ pub fn table_touches_focal(tab: &Table, cf: &ConfocalParams) -> bool {
 /// Find the original cell `(oi, oj)` containing the point `(λ₁, λ₂)`, `None`
 /// if the point lies outside the table's grid extent.
 fn containing_cell(tab: &Table, lam1: f32, lam2: f32) -> Option<(usize, usize)> {
-    if lam1 < tab.ell[0]
-        || lam1 > tab.ell_max()
-        || lam2 < tab.hyp[0]
-        || lam2 > tab.hyp_max()
-    {
+    if lam1 < tab.ell[0] || lam1 > tab.ell_max() || lam2 < tab.hyp[0] || lam2 > tab.hyp_max() {
         return None;
     }
     let oi = tab

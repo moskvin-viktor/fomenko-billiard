@@ -292,8 +292,20 @@ impl Domain {
             // (`crate::budget`, Lean `Perturbation.lean`).
             #[cfg(debug_assertions)]
             if let Segment::Quad { curve, .. } = &self.segments[idx] {
-                let c = crate::budget::Bounce { curve, p, v, t: _t, hit, v2, p2 }.check();
-                debug_assert!(c.ok(), "bounce at {hit:?} outside its proved f32 bounds: {c:?}");
+                let c = crate::budget::Bounce {
+                    curve,
+                    p,
+                    v,
+                    t: _t,
+                    hit,
+                    v2,
+                    p2,
+                }
+                .check();
+                debug_assert!(
+                    c.ok(),
+                    "bounce at {hit:?} outside its proved f32 bounds: {c:?}"
+                );
             }
             v = v2;
             p = p2;

@@ -86,15 +86,21 @@ impl Bounce<'_> {
         let lam = self.curve.lambda as f64;
         let (pf, hf, p2f) = (f64v(self.p), f64v(self.hit), f64v(self.p2));
         let (vh, vh2) = (unit(self.v), unit(self.v2));
-        let caustic = |p: (f64, f64), v: (f64, f64)| spec::f(a, b, p.0, p.1, v.0, v.1) / spec::energy(v.0, v.1);
+        let caustic = |p: (f64, f64), v: (f64, f64)| {
+            spec::f(a, b, p.0, p.1, v.0, v.1) / spec::energy(v.0, v.1)
+        };
         let (x, y) = hf;
 
         // (1) flight to an off-ray hit — `F_shift_le`.
         let b1 = spec::shift_budget(pf.0, pf.1, hf.0, hf.1, vh.0, vh.1);
         // (2) exact mirror in ∇Q at the (off-wall) hit — `F_reflect_off_wall`.
         let (nx, ny) = (spec::grad_x(b, lam, x), spec::grad_y(a, lam, y));
-        let mirror = (spec::reflect_x(nx, ny, vh.0, vh.1), spec::reflect_y(nx, ny, vh.0, vh.1));
-        let b2 = spec::off_wall_coef(a, b, lam, x, y, vh.0, vh.1).abs() * spec::q(a, b, lam, x, y).abs();
+        let mirror = (
+            spec::reflect_x(nx, ny, vh.0, vh.1),
+            spec::reflect_y(nx, ny, vh.0, vh.1),
+        );
+        let b2 =
+            spec::off_wall_coef(a, b, lam, x, y, vh.0, vh.1).abs() * spec::q(a, b, lam, x, y).abs();
         // (3) rounded reflection vs the exact mirror (or a π/2-corner
         //     retro-reflection, which conserves Λ exactly) — `F_dir_bound`.
         let delta = |r: (f64, f64)| (vh2.0 - r.0).abs().max((vh2.1 - r.1).abs());
@@ -106,11 +112,16 @@ impl Bounce<'_> {
         // Proved residual bounds — `reflect_error`, `offline_error`.
         let e = spec::e4(U);
         let (vx, vy) = f64v(self.v);
-        let r = (spec::reflect_x(nx, ny, vx, vy), spec::reflect_y(nx, ny, vx, vy));
+        let r = (
+            spec::reflect_x(nx, ny, vx, vy),
+            spec::reflect_y(nx, ny, vx, vy),
+        );
         let reflect_err = if self.v2 == -self.v {
             0.0
         } else {
-            (self.v2.x as f64 - r.0).abs().max((self.v2.y as f64 - r.1).abs())
+            (self.v2.x as f64 - r.0)
+                .abs()
+                .max((self.v2.y as f64 - r.1).abs())
         };
         let offray = ((hf.0 - pf.0) * vh.1 - (hf.1 - pf.1) * vh.0).abs();
 

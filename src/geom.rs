@@ -53,7 +53,13 @@ pub fn reflect<T: Real>(a: T, b: T, lam: T, p: V2<T>, dir: V2<T>) -> V2<T> {
 
 /// Both forward (`t > 1e-6`) roots of `Q(p + t·dir) = 0`, ascending, by the
 /// cancellation-free quadratic formula.
-pub fn intersect_roots<T: Real>(a: T, b: T, lam: T, p: V2<T>, dir: V2<T>) -> (Option<T>, Option<T>) {
+pub fn intersect_roots<T: Real>(
+    a: T,
+    b: T,
+    lam: T,
+    p: V2<T>,
+    dir: V2<T>,
+) -> (Option<T>, Option<T>) {
     let bx = b - lam;
     let ay = a - lam;
 
@@ -68,7 +74,11 @@ pub fn intersect_roots<T: Real>(a: T, b: T, lam: T, p: V2<T>, dir: V2<T>) -> (Op
             return (None, None);
         }
         let t = -qc / qb;
-        return if t.val() > eps { (Some(t), None) } else { (None, None) };
+        return if t.val() > eps {
+            (Some(t), None)
+        } else {
+            (None, None)
+        };
     }
 
     let disc = qb * qb - T::lit(4.0) * qa * qc;
@@ -125,7 +135,11 @@ pub fn confocal_coords<T: Real>(a: T, b: T, x: T, y: T) -> V2<T> {
     } else {
         T::lit(0.5) * (p - disc.sqrt())
     };
-    let small = if big.val() != 0.0 { q / big } else { T::lit(0.0) };
+    let small = if big.val() != 0.0 {
+        q / big
+    } else {
+        T::lit(0.0)
+    };
     if small.val() <= big.val() {
         (small, big)
     } else {
@@ -177,7 +191,10 @@ mod tests {
             let n = -g.normalize();
             let want = dir - 2.0 * dir.dot(n) * n;
             let got = reflect(a, b, lam, (p.x, p.y), (dir.x, dir.y));
-            assert_eq!((got.0.to_bits(), got.1.to_bits()), (want.x.to_bits(), want.y.to_bits()));
+            assert_eq!(
+                (got.0.to_bits(), got.1.to_bits()),
+                (want.x.to_bits(), want.y.to_bits())
+            );
             // eval
             let want_q = (b - lam) * p.x * p.x + (a - lam) * p.y * p.y - (a - lam) * (b - lam);
             assert_eq!(q(a, b, lam, (p.x, p.y)).to_bits(), want_q.to_bits());
@@ -186,30 +203,50 @@ mod tests {
             let h = dir.normalize();
             let want_t = if t.dot(h) >= 0.0 { t } else { -t };
             let got_t = velocity_from_caustic(a, b, (p.x, p.y), lam, (dir.x, dir.y));
-            assert_eq!((got_t.0.to_bits(), got_t.1.to_bits()), (want_t.x.to_bits(), want_t.y.to_bits()));
+            assert_eq!(
+                (got_t.0.to_bits(), got_t.1.to_bits()),
+                (want_t.x.to_bits(), want_t.y.to_bits())
+            );
             // confocal coordinates (original `torus::confocal`)
             let (x, y) = (p.x, p.y);
             let pp = a + b - x * x - y * y;
             let qq = a * b - b * x * x - a * y * y;
             let disc = (pp * pp - 4.0 * qq).max(0.0);
-            let big = if pp >= 0.0 { 0.5 * (pp + disc.sqrt()) } else { 0.5 * (pp - disc.sqrt()) };
+            let big = if pp >= 0.0 {
+                0.5 * (pp + disc.sqrt())
+            } else {
+                0.5 * (pp - disc.sqrt())
+            };
             let small = if big != 0.0 { qq / big } else { 0.0 };
-            let want_c = if small <= big { (small, big) } else { (big, small) };
+            let want_c = if small <= big {
+                (small, big)
+            } else {
+                (big, small)
+            };
             let got_c = confocal_coords(a, b, x, y);
-            assert_eq!((got_c.0.to_bits(), got_c.1.to_bits()), (want_c.0.to_bits(), want_c.1.to_bits()));
+            assert_eq!(
+                (got_c.0.to_bits(), got_c.1.to_bits()),
+                (want_c.0.to_bits(), want_c.1.to_bits())
+            );
             // caustic (original `torus::caustic`)
             let nn = (dir.x * dir.x + dir.y * dir.y).sqrt();
             let (vx, vy) = (dir.x / nn, dir.y / nn);
             let l = x * vy - y * vx;
             let want_l = b - l * l + (a - b) * vy * vy;
-            assert_eq!(caustic(a, b, (x, y), (dir.x, dir.y)).to_bits(), want_l.to_bits());
+            assert_eq!(
+                caustic(a, b, (x, y), (dir.x, dir.y)).to_bits(),
+                want_l.to_bits()
+            );
             // lam_dots (original `torus::lam_dots`)
             let (l1, l2) = want_c;
             let d = l1 - l2;
             let w1 = 2.0 * (x * (b - l1) * dir.x + y * (a - l1) * dir.y) / d;
             let w2 = -2.0 * (x * (b - l2) * dir.x + y * (a - l2) * dir.y) / d;
             let got_d = lam_dots(a, b, (x, y), (dir.x, dir.y), l1, l2);
-            assert_eq!((got_d.0.to_bits(), got_d.1.to_bits()), (w1.to_bits(), w2.to_bits()));
+            assert_eq!(
+                (got_d.0.to_bits(), got_d.1.to_bits()),
+                (w1.to_bits(), w2.to_bits())
+            );
         }
     }
 }

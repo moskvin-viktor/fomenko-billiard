@@ -251,8 +251,7 @@ fn degenerate_layers_collapse_to_circles() {
                         assert!(
                             !pinched,
                             "{}: Λ={} non-separatrix layer marked pinched",
-                            preset.label,
-                            lam
+                            preset.label, lam
                         );
                     }
                 }

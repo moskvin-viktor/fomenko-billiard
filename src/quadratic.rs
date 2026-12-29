@@ -39,7 +39,13 @@ impl ConfocalQuadric {
     }
 
     pub fn reflect(&self, p: Vec2, dir: Vec2) -> Vec2 {
-        let r = crate::geom::reflect(self.a_param, self.b_param, self.lambda, (p.x, p.y), (dir.x, dir.y));
+        let r = crate::geom::reflect(
+            self.a_param,
+            self.b_param,
+            self.lambda,
+            (p.x, p.y),
+            (dir.x, dir.y),
+        );
         vec2(r.0, r.1)
     }
 
@@ -61,7 +67,13 @@ impl ConfocalQuadric {
         // Cancellation-free roots (see `geom::intersect_roots`): the textbook
         // `(−qb ± √disc)/2qa` landed hits hundreds of ulps off the wall
         // (`float_spec` in `tests/lean_spec.rs`).
-        crate::geom::intersect_roots(self.a_param, self.b_param, self.lambda, (p.x, p.y), (dir.x, dir.y))
+        crate::geom::intersect_roots(
+            self.a_param,
+            self.b_param,
+            self.lambda,
+            (p.x, p.y),
+            (dir.x, dir.y),
+        )
     }
 
     /// Whether this quadric is a hyperbola (`b < λ < a`), which has two
@@ -115,7 +127,13 @@ impl ConfocalQuadric {
     ///
     /// We pick the sign closest to `hint_dir`.
     pub fn velocity_from_caustic(cf: ConfocalParams, p: Vec2, lambda: f32, hint_dir: Vec2) -> Vec2 {
-        let t = crate::geom::velocity_from_caustic(cf.a, cf.b, (p.x, p.y), lambda, (hint_dir.x, hint_dir.y));
+        let t = crate::geom::velocity_from_caustic(
+            cf.a,
+            cf.b,
+            (p.x, p.y),
+            lambda,
+            (hint_dir.x, hint_dir.y),
+        );
         vec2(t.0, t.1)
     }
 }

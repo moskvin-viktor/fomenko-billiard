@@ -148,9 +148,9 @@ fn every_component_is_a_disk() {
                 let mut verts = HashSet::new();
                 let mut edges = HashSet::new();
                 let mut faces = 0usize;
-                for i in 0..ni {
-                    for j in 0..nj {
-                        if label[i][j] != Some(c) {
+                for (i, row) in label.iter().enumerate().take(ni) {
+                    for (j, &cell) in row.iter().enumerate().take(nj) {
+                        if cell != Some(c) {
                             continue;
                         }
                         faces += 1;

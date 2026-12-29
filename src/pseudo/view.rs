@@ -178,8 +178,7 @@ pub fn sample_flat_boundary(
                 let g = quad.grad(p);
                 let tan = vec2(-g.y, g.x).normalize();
                 for sign in [1.0f32, -1.0] {
-                    let sample_caustic =
-                        PhaseSample::new(p.x, p.y, sign * tan.x, sign * tan.y);
+                    let sample_caustic = PhaseSample::new(p.x, p.y, sign * tan.x, sign * tan.y);
                     if let Ok(flat) = to_flat(&sample_caustic, &cf, level) {
                         out.push((FlatPhasePoint::from(flat), true));
                     }
@@ -434,10 +433,19 @@ impl FlatRender {
         let geom_key = Self::geometry_key(trajectories, boundary, ctx.geo, ctx.morph);
         self.cache
             .draw(ctx.cam.state_key(), ctx.win_w, ctx.win_h, geom_key, || {
-                draw_flat(trajectories, ctx.geo, ctx.morph, ctx.cam, ctx.win_w, ctx.win_h);
+                draw_flat(
+                    trajectories,
+                    ctx.geo,
+                    ctx.morph,
+                    ctx.cam,
+                    ctx.win_w,
+                    ctx.win_h,
+                );
                 draw_flat_boundary(boundary, ctx.geo, ctx.morph, ctx.cam, ctx.win_w, ctx.win_h);
             });
-        draw_flat_highlights(highlights, ctx.geo, ctx.morph, ctx.cam, ctx.win_w, ctx.win_h);
+        draw_flat_highlights(
+            highlights, ctx.geo, ctx.morph, ctx.cam, ctx.win_w, ctx.win_h,
+        );
     }
 }
 
@@ -543,7 +551,10 @@ mod tests {
         // level: raw Δu ≈ 0.076 in each axis, comfortably inside the spine.
         let a = pt(0.0000, 1.0652, 1, 1);
         let b = pt(0.0756, 1.1408, 1, 1);
-        assert!(a.u1 <= geo.split && b.u1 <= geo.split, "fixture should stay on the main lobe");
+        assert!(
+            a.u1 <= geo.split && b.u1 <= geo.split,
+            "fixture should stay on the main lobe"
+        );
         let (pa, _) = unified_with_normal(a.u1, a.u2, a.sheet.0, a.sheet.1, &geo, &morph);
         let (pb, _) = unified_with_normal(b.u1, b.u2, b.sheet.0, b.sheet.1, &geo, &morph);
         assert!(
@@ -608,7 +619,10 @@ mod tests {
         let pts = sample_flat_trajectory(&domain, p0, v0, 30, 20, &level);
 
         let corners = reflex_corners_in_flat(&level);
-        assert!(!corners.is_empty(), "fixture level should have a reflex corner");
+        assert!(
+            !corners.is_empty(),
+            "fixture level should have a reflex corner"
+        );
         for pt in &pts {
             assert!(
                 !near_reflex_corner(pt.u1, pt.u2, &corners),
@@ -621,7 +635,9 @@ mod tests {
             pts.len() < 30 * 20,
             "trajectory aimed straight at the reflex corner should terminate before the step budget"
         );
-        assert!(!pts.is_empty(), "should still record the approach up to the corner");
+        assert!(
+            !pts.is_empty(),
+            "should still record the approach up to the corner"
+        );
     }
 }
-

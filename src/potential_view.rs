@@ -99,7 +99,11 @@ impl PotentialImage {
                 }
                 let r2 = (p.x * p.x + p.y * p.y) as f64;
                 let v2 = kf * r2;
-                let t = if vhi > vlo { (v2 - vlo) / (vhi - vlo) } else { 0.0 };
+                let t = if vhi > vlo {
+                    (v2 - vlo) / (vhi - vlo)
+                } else {
+                    0.0
+                };
                 let mut c = potential_color(t as f32);
                 // Equipotential rings: circles at equal steps of V.
                 let f = (t * RINGS).fract();
@@ -145,7 +149,10 @@ impl PotentialImage {
             tl.x,
             tl.y,
             WHITE,
-            DrawTextureParams { dest_size: Some(br - tl), ..Default::default() },
+            DrawTextureParams {
+                dest_size: Some(br - tl),
+                ..Default::default()
+            },
         );
     }
 }
@@ -207,7 +214,13 @@ pub fn draw_legend(x: f32, y: f32) {
         for i in 0..40 {
             draw_rectangle(bx + i as f32 * 2.0, y, 2.0, 10.0, col(i as f32 / 39.0));
         }
-        draw_text(label_hi, bx + 84.0, y + 10.0, 14.0, color_u8!(190, 190, 210, 220));
+        draw_text(
+            label_hi,
+            bx + 84.0,
+            y + 10.0,
+            14.0,
+            color_u8!(190, 190, 210, 220),
+        );
     };
     bar(x, "slow", "fast", &speed_color);
     bar(x + 200.0, "V low", "high", &|t| {

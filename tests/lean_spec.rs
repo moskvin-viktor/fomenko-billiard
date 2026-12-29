@@ -43,7 +43,14 @@ fn cf() -> ConfocalParams {
 
 /// `F = b·vx² + a·vy² − L²` — generated from `BilliardSpec.F`.
 fn spec_f(cf: ConfocalParams, p: Vec2, v: Vec2) -> f64 {
-    spec::f(cf.a as f64, cf.b as f64, p.x as f64, p.y as f64, v.x as f64, v.y as f64)
+    spec::f(
+        cf.a as f64,
+        cf.b as f64,
+        p.x as f64,
+        p.y as f64,
+        v.x as f64,
+        v.y as f64,
+    )
 }
 
 /// `Λ = F / |v|²` — `BilliardSpec.caustic`.
@@ -400,7 +407,7 @@ mod slider_spec {
                     "{}: t={t}",
                     preset.label
                 );
-                let x = if rng.next_u64() % 2 == 0 {
+                let x = if rng.next_u64().is_multiple_of(2) {
                     rng.range(e0, e1)
                 } else {
                     rng.range(h0, h1)
@@ -556,7 +563,15 @@ mod chart_spec {
 
     /// `G = x(b−λ)vx + y(a−λ)vy` — half of `∇Q_λ · v`.
     fn g(cf: ConfocalParams, lam: f64, p: Vec2, v: Vec2) -> f64 {
-        spec::g(cf.a as f64, cf.b as f64, lam, p.x as f64, p.y as f64, v.x as f64, v.y as f64)
+        spec::g(
+            cf.a as f64,
+            cf.b as f64,
+            lam,
+            p.x as f64,
+            p.y as f64,
+            v.x as f64,
+            v.y as f64,
+        )
     }
 
     fn pc(cf: ConfocalParams, big: f64, lam: f64) -> f64 {
@@ -578,7 +593,9 @@ mod chart_spec {
     fn confocal_quadrics_cross_at_right_angles() {
         let mut rng = Rng::new(30);
         for _ in 0..N {
-            let Some((p, l1, l2)) = chart_point(&mut rng) else { continue };
+            let Some((p, l1, l2)) = chart_point(&mut rng) else {
+                continue;
+            };
             let (g1, g2) = (confocal(cf(), l1).grad(p), confocal(cf(), l2).grad(p));
             let cos = g1.dot(g2) / (g1.length() * g2.length());
             assert!(cos.abs() < 1e-3, "p={p:?}: cos∠(∇Q_λ₁, ∇Q_λ₂) = {cos}");
@@ -592,7 +609,9 @@ mod chart_spec {
         let mut rng = Rng::new(31);
         let c = cf();
         for _ in 0..N {
-            let Some((p, l1, l2)) = chart_point(&mut rng) else { continue };
+            let Some((p, l1, l2)) = chart_point(&mut rng) else {
+                continue;
+            };
             let ang = rng.range(0.0, std::f32::consts::TAU);
             let v = vec2(ang.cos(), ang.sin());
             let s = |v: Vec2| PhaseSample::new(p.x, p.y, v.x, v.y);
@@ -601,10 +620,16 @@ mod chart_spec {
             let tol = 2e-3 * scale;
             let w1 = confocal(c, l1).reflect(p, v);
             let (e1, e2) = torus::lam_dots(&s(w1), l1, l2, &c);
-            assert!((e1 + d1).abs() < tol && (e2 - d2).abs() < tol, "wall λ₁ at {p:?}: ({d1},{d2}) → ({e1},{e2})");
+            assert!(
+                (e1 + d1).abs() < tol && (e2 - d2).abs() < tol,
+                "wall λ₁ at {p:?}: ({d1},{d2}) → ({e1},{e2})"
+            );
             let w2 = confocal(c, l2).reflect(p, v);
             let (f1, f2) = torus::lam_dots(&s(w2), l1, l2, &c);
-            assert!((f1 - d1).abs() < tol && (f2 + d2).abs() < tol, "wall λ₂ at {p:?}: ({d1},{d2}) → ({f1},{f2})");
+            assert!(
+                (f1 - d1).abs() < tol && (f2 + d2).abs() < tol,
+                "wall λ₂ at {p:?}: ({d1},{d2}) → ({f1},{f2})"
+            );
         }
     }
 
@@ -614,7 +639,9 @@ mod chart_spec {
         let mut rng = Rng::new(32);
         let c = cf();
         for _ in 0..N {
-            let Some((p, l1, l2)) = chart_point(&mut rng) else { continue };
+            let Some((p, l1, l2)) = chart_point(&mut rng) else {
+                continue;
+            };
             let ang = rng.range(0.0, std::f32::consts::TAU);
             let v = vec2(ang.cos(), ang.sin());
             let big = spec_caustic(c, p, v);
@@ -623,7 +650,10 @@ mod chart_spec {
             for (d, l) in [(d1 as f64, l1 as f64), (d2 as f64, l2 as f64)] {
                 let lhs = (d * dl).powi(2);
                 let rhs = 4.0 * pc(c, big, l);
-                assert!((lhs - rhs).abs() < 2e-3 * (1.0 + rhs.abs()), "p={p:?} λ={l}: {lhs} vs {rhs}");
+                assert!(
+                    (lhs - rhs).abs() < 2e-3 * (1.0 + rhs.abs()),
+                    "p={p:?} λ={l}: {lhs} vs {rhs}"
+                );
             }
         }
     }
@@ -636,7 +666,10 @@ mod chart_spec {
         let c = cf();
         let tol = 2e-3;
         let mut checked = 0;
-        for preset in billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal) {
+        for preset in billiards::presets::all_presets()
+            .into_iter()
+            .filter(|p| p.is_confocal)
+        {
             let dom = &preset.domain;
             let table = Table::from_domain(dom, &c);
             let range = billiards::second_integral::SecondIntegralRange::for_domain(dom, true);
@@ -677,7 +710,10 @@ mod chart_spec {
                 }
             }
         }
-        assert!(checked > 100, "grid membership checked only {checked} times");
+        assert!(
+            checked > 100,
+            "grid membership checked only {checked} times"
+        );
     }
 
     /// `fiber_signs` + `velocity_determined`: at an accessible point off the
@@ -689,12 +725,17 @@ mod chart_spec {
         let c = cf();
         let mut checked = 0;
         for _ in 0..400 {
-            let Some((p, l1, l2)) = chart_point(&mut rng) else { continue };
+            let Some((p, l1, l2)) = chart_point(&mut rng) else {
+                continue;
+            };
             let ang = rng.range(0.0, std::f32::consts::TAU);
             let v = vec2(ang.cos(), ang.sin());
             let big = spec_caustic(c, p, v);
             // Stay clear of turning points (G = 0) and the separatrix.
-            if (big - l1 as f64).abs() < 0.05 || (big - l2 as f64).abs() < 0.05 || (big - 1.0).abs() < 0.05 {
+            if (big - l1 as f64).abs() < 0.05
+                || (big - l2 as f64).abs() < 0.05
+                || (big - 1.0).abs() < 0.05
+            {
                 continue;
             }
             let fib = billiards::level::fibre(p, big as f32, &c);
@@ -753,10 +794,10 @@ mod phase_spec {
         let c = cf();
         // (Λ, oval) on both quadrature branches.
         let cases = [
-            (2.5f32, Oval::lambda2(&c, 2.5, None)),      // turn Λ → fold a: both roots
-            (2.5, Oval::lambda1(&c, 2.5, 0.0)),          // wall → fold b
-            (0.6, Oval::lambda1(&c, 0.6, 0.0)),          // wall → turn Λ
-            (0.6, Oval::lambda2(&c, 0.6, Some(2.5))),    // wall β → fold a
+            (2.5f32, Oval::lambda2(&c, 2.5, None)), // turn Λ → fold a: both roots
+            (2.5, Oval::lambda1(&c, 2.5, 0.0)),     // wall → fold b
+            (0.6, Oval::lambda1(&c, 0.6, 0.0)),     // wall → turn Λ
+            (0.6, Oval::lambda2(&c, 0.6, Some(2.5))), // wall β → fold a
         ];
         for (big, oval) in cases {
             let oval = oval.expect("non-degenerate oval");
@@ -799,8 +840,10 @@ mod phase_spec {
                     let mut start = 0;
                     for k in 1..=n {
                         let breaks = k == n || {
-                            let s1 = (pts[k].0 - pts[k - 1].0).signum() * (pts[k + 1].0 - pts[k].0).signum();
-                            let s2 = (pts[k].1 - pts[k - 1].1).signum() * (pts[k + 1].1 - pts[k].1).signum();
+                            let s1 = (pts[k].0 - pts[k - 1].0).signum()
+                                * (pts[k + 1].0 - pts[k].0).signum();
+                            let s2 = (pts[k].1 - pts[k - 1].1).signum()
+                                * (pts[k + 1].1 - pts[k].1).signum();
                             s1 <= 0.0 || s2 <= 0.0
                         };
                         if !breaks {
@@ -869,14 +912,22 @@ mod float_spec {
         let (a, b) = (c.a as f64, c.b as f64);
         let lam0 = fv(c, f64v(p), unit(v));
         let mut budget_total = 0.0;
-        let mut worst = Residuals { off_line: 0.0, off_wall: 0.0, dir: 0.0 };
+        let mut worst = Residuals {
+            off_line: 0.0,
+            off_wall: 0.0,
+            dir: 0.0,
+        };
         let mut lam_k = lam0;
         for _ in 0..n {
             let dir = v / v.length();
-            let Some((_t, idx, hit)) = dom.intersect(p, dir) else { break };
+            let Some((_t, idx, hit)) = dom.intersect(p, dir) else {
+                break;
+            };
             let v2 = dom.reflect(hit, v, idx);
             let p2 = hit + 1e-4 * v2.normalize();
-            let Segment::Quad { curve, .. } = &dom.segments[idx] else { panic!("confocal only") };
+            let Segment::Quad { curve, .. } = &dom.segments[idx] else {
+                panic!("confocal only")
+            };
 
             let (pf, hf, p2f) = (f64v(p), f64v(hit), f64v(p2));
             let vh = unit(v);
@@ -887,7 +938,10 @@ mod float_spec {
             let lam = curve.lambda as f64;
             let (x, y) = hf;
             let (nx, ny) = (spec::grad_x(b, lam, x), spec::grad_y(a, lam, y));
-            let mirror = (spec::reflect_x(nx, ny, vh.0, vh.1), spec::reflect_y(nx, ny, vh.0, vh.1));
+            let mirror = (
+                spec::reflect_x(nx, ny, vh.0, vh.1),
+                spec::reflect_y(nx, ny, vh.0, vh.1),
+            );
             let q = spec::q(a, b, lam, x, y);
             let b2 = spec::off_wall_coef(a, b, lam, x, y, vh.0, vh.1).abs() * q.abs();
             // (3) rounded reflection vs the exact mirror (or a corner retro-reflection).
@@ -906,7 +960,9 @@ mod float_spec {
             );
             let scale = 1.0 + x.abs() + y.abs();
             worst.off_line = worst.off_line.max(dl1.max(dl4) / (U * scale * scale));
-            worst.off_wall = worst.off_wall.max(q.abs() / (U * scale * scale * (a - lam).abs().max(1.0)));
+            worst.off_wall = worst
+                .off_wall
+                .max(q.abs() / (U * scale * scale * (a - lam).abs().max(1.0)));
             worst.dir = worst.dir.max(dmin / U);
             budget_total += budget;
             lam_k = lam_next;
@@ -929,7 +985,11 @@ mod float_spec {
             domain::confocal_quad(c, 0.5, 2.2),
             domain::confocal_ellipse(c, 0.0),
         ];
-        let mut worst = Residuals { off_line: 0.0, off_wall: 0.0, dir: 0.0 };
+        let mut worst = Residuals {
+            off_line: 0.0,
+            off_wall: 0.0,
+            dir: 0.0,
+        };
         for dom in &doms {
             for _ in 0..20 {
                 let p0 = vec2(rng.range(-0.5, 0.5), rng.range(-0.3, 0.3));
@@ -938,7 +998,10 @@ mod float_spec {
                 }
                 let a0 = rng.range(0.0, std::f32::consts::TAU);
                 let (drift, budget, w) = run(dom, p0, vec2(a0.cos(), a0.sin()), 500);
-                assert!(drift <= budget * (1.0 + 1e-9) + 1e-12, "drift {drift} > Σ budget {budget}");
+                assert!(
+                    drift <= budget * (1.0 + 1e-9) + 1e-12,
+                    "drift {drift} > Σ budget {budget}"
+                );
                 worst.off_line = worst.off_line.max(w.off_line);
                 worst.off_wall = worst.off_wall.max(w.off_wall);
                 worst.dir = worst.dir.max(w.dir);
@@ -948,9 +1011,21 @@ mod float_spec {
             "worst residuals in ulps: off-line {:.1}, off-wall {:.1}, direction {:.1}",
             worst.off_line, worst.off_wall, worst.dir
         );
-        assert!(worst.off_line < 64.0, "intersect lands {:.1} ulps off the ray", worst.off_line);
-        assert!(worst.off_wall < 32.0, "intersect lands {:.1} ulps off the wall", worst.off_wall);
-        assert!(worst.dir < 16.0, "reflect is {:.1} ulps off the mirror image", worst.dir);
+        assert!(
+            worst.off_line < 64.0,
+            "intersect lands {:.1} ulps off the ray",
+            worst.off_line
+        );
+        assert!(
+            worst.off_wall < 32.0,
+            "intersect lands {:.1} ulps off the wall",
+            worst.off_wall
+        );
+        assert!(
+            worst.dir < 16.0,
+            "reflect is {:.1} ulps off the mirror image",
+            worst.dir
+        );
     }
 }
 
@@ -961,7 +1036,14 @@ mod sheets_spec {
     use super::*;
 
     /// Spec sheet map Φ(λ₁, λ₂, σ): first-quadrant point and velocity (f64).
-    fn sheet(cf: ConfocalParams, big: f64, l1: f64, l2: f64, s1: f64, s2: f64) -> ((f64, f64), (f64, f64)) {
+    fn sheet(
+        cf: ConfocalParams,
+        big: f64,
+        l1: f64,
+        l2: f64,
+        s1: f64,
+        s2: f64,
+    ) -> ((f64, f64), (f64, f64)) {
         let (a, b) = (cf.a as f64, cf.b as f64);
         let x = ((a - l1) * (a - l2) / (a - b)).sqrt();
         let y = ((b - l1) * (b - l2) / (b - a)).sqrt();
@@ -994,11 +1076,17 @@ mod sheets_spec {
                 continue;
             }
             let signs = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
-            let sheets: Vec<_> = signs.iter().map(|&(s1, s2)| sheet(c, big, l1, l2, s1, s2)).collect();
+            let sheets: Vec<_> = signs
+                .iter()
+                .map(|&(s1, s2)| sheet(c, big, l1, l2, s1, s2))
+                .collect();
             let (pt, _) = sheets[0];
             let p = vec2(pt.0 as f32, pt.1 as f32);
             for &(_, w) in &sheets {
-                assert!((w.0 * w.0 + w.1 * w.1 - 1.0).abs() < 1e-9, "sheet_on_level: |v|²");
+                assert!(
+                    (w.0 * w.0 + w.1 * w.1 - 1.0).abs() < 1e-9,
+                    "sheet_on_level: |v|²"
+                );
                 assert!((fv_at(c, pt, w) - big).abs() < 1e-9, "sheet_on_level: Λ");
             }
             // sheet_complete + sheet_injective: Rust finds exactly these four.
@@ -1009,19 +1097,30 @@ mod sheets_spec {
             for w in found.iter().map(|lp| lp.vel()) {
                 let near = sheets
                     .iter()
-                    .filter(|(_, s)| (w.x as f64 - s.0).abs() < 2e-3 && (w.y as f64 - s.1).abs() < 2e-3)
+                    .filter(|(_, s)| {
+                        (w.x as f64 - s.0).abs() < 2e-3 && (w.y as f64 - s.1).abs() < 2e-3
+                    })
                     .count();
-                assert_eq!(near, 1, "Rust velocity {w:?} matches {near} sheets at Λ={big}");
+                assert_eq!(
+                    near, 1,
+                    "Rust velocity {w:?} matches {near} sheets at Λ={big}"
+                );
             }
             // wall_glues_sheets / wall_glues_sheets₂ on the real reflect.
             for (k, &(s1, s2)) in signs.iter().enumerate() {
                 let w = v32(sheets[k].1);
                 let r1 = confocal(c, l1 as f32).reflect(p, w);
                 let want1 = sheet(c, big, l1, l2, -s1, s2).1;
-                assert!((r1.x as f64 - want1.0).abs() < 1e-4 && (r1.y as f64 - want1.1).abs() < 1e-4, "wall λ₁");
+                assert!(
+                    (r1.x as f64 - want1.0).abs() < 1e-4 && (r1.y as f64 - want1.1).abs() < 1e-4,
+                    "wall λ₁"
+                );
                 let r2 = confocal(c, l2 as f32).reflect(p, w);
                 let want2 = sheet(c, big, l1, l2, s1, -s2).1;
-                assert!((r2.x as f64 - want2.0).abs() < 1e-4 && (r2.y as f64 - want2.1).abs() < 1e-4, "wall λ₂");
+                assert!(
+                    (r2.x as f64 - want2.0).abs() < 1e-4 && (r2.y as f64 - want2.1).abs() < 1e-4,
+                    "wall λ₂"
+                );
             }
             checked += 1;
         }
@@ -1079,7 +1178,10 @@ mod unfold_spec {
                 assert_eq!(u > 0.0, y > 0.0, "sign");
                 if let Some(pu) = prev {
                     let step = u - pu;
-                    assert!(step > 0.0 && step < 4e-3, "ũ₁ not smooth/monotone at ({x},{y}): {step}");
+                    assert!(
+                        step > 0.0 && step < 4e-3,
+                        "ũ₁ not smooth/monotone at ({x},{y}): {step}"
+                    );
                 }
                 prev = Some(u);
             }
@@ -1121,13 +1223,22 @@ mod rotation_spec {
 
     fn start(dom: &domain::Domain, big: f32) -> (Vec2, Vec2) {
         let c = cf();
-        [vec2(0.2, 0.93), vec2(0.05, 0.3), vec2(0.1, 0.6), vec2(0.6, 0.7), vec2(0.02, 0.1)]
-            .iter()
-            .filter(|p| dom.contains(**p))
-            .find_map(|p| {
-                billiards::level::fibre(*p, big, &c).points().first().map(|lp| (*p, lp.vel()))
-            })
-            .expect("a start point on the level")
+        [
+            vec2(0.2, 0.93),
+            vec2(0.05, 0.3),
+            vec2(0.1, 0.6),
+            vec2(0.6, 0.7),
+            vec2(0.02, 0.1),
+        ]
+        .iter()
+        .filter(|p| dom.contains(**p))
+        .find_map(|p| {
+            billiards::level::fibre(*p, big, &c)
+                .points()
+                .first()
+                .map(|lp| (*p, lp.vel()))
+        })
+        .expect("a start point on the level")
     }
 
     /// `orbit_is_straight`, `slope_of_equal_rates`: `to_torus` maps a real
@@ -1138,10 +1249,23 @@ mod rotation_spec {
         let dom = domain::confocal_quad(c, 0.0, BETA);
         for &big in &[0.5f32, 0.8, 1.6, 2.2, 3.0] {
             // θ₁, θ₂ ovals per regime (`torus::map`); slope = k₂W₂/(k₁W₁).
-            let (o1, o2) = (Oval::lambda1(&c, big, 0.0), Oval::lambda2(&c, big, Some(BETA)));
-            let pred = if big < c.b { kw(o2) / kw(o1) } else { kw(o1) / kw(o2) };
+            let (o1, o2) = (
+                Oval::lambda1(&c, big, 0.0),
+                Oval::lambda2(&c, big, Some(BETA)),
+            );
+            let pred = if big < c.b {
+                kw(o2) / kw(o1)
+            } else {
+                kw(o1) / kw(o2)
+            };
             let mut cache = TorusCache::default();
-            let mut prm = TorusParams { confocal: &c, lam_wall: 0.0, beta: Some(BETA), sep_eps: 1e-3, cache: &mut cache };
+            let mut prm = TorusParams {
+                confocal: &c,
+                lam_wall: 0.0,
+                beta: Some(BETA),
+                sep_eps: 1e-3,
+                cache: &mut cache,
+            };
             let (p0, v0) = start(&dom, big);
             let mut prev: Option<(f32, f32)> = None;
             let (mut s1, mut s2) = (0.0f64, 0.0f64);
@@ -1165,7 +1289,11 @@ mod rotation_spec {
             ratios.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let n = ratios.len();
             let (lo, hi) = (ratios[n / 20], ratios[19 * n / 20]);
-            assert!((s1 / s2 - pred).abs() < 0.01 * pred, "Λ={big}: global slope {} vs {pred}", s1 / s2);
+            assert!(
+                (s1 / s2 - pred).abs() < 0.01 * pred,
+                "Λ={big}: global slope {} vs {pred}",
+                s1 / s2
+            );
             assert!(
                 (lo - pred).abs() < 0.01 * pred && (hi - pred).abs() < 0.01 * pred,
                 "Λ={big}: local slope in [{lo}, {hi}], want {pred}"
@@ -1193,7 +1321,10 @@ mod rotation_spec {
             }
             let got = ne as f64 / nh as f64;
             let want = w2 / w1;
-            assert!((got - want).abs() < 0.01 * want, "Λ={big}: hits {ne}/{nh} = {got}, W₂/W₁ = {want}");
+            assert!(
+                (got - want).abs() < 0.01 * want,
+                "Λ={big}: hits {ne}/{nh} = {got}, W₂/W₁ = {want}"
+            );
         }
     }
 }
@@ -1240,9 +1371,13 @@ mod rounding_spec {
                 let mut v = vec2(a0.cos(), a0.sin());
                 for _ in 0..300 {
                     let dir = v / v.length();
-                    let Some((t, idx, hit)) = dom.intersect(p, dir) else { break };
+                    let Some((t, idx, hit)) = dom.intersect(p, dir) else {
+                        break;
+                    };
                     let v2 = dom.reflect(hit, v, idx);
-                    let Segment::Quad { curve, .. } = &dom.segments[idx] else { unreachable!() };
+                    let Segment::Quad { curve, .. } = &dom.segments[idx] else {
+                        unreachable!()
+                    };
                     // offline_error, with the exact unit v̂ of the f32 v.
                     let (vx, vy) = (v.x as f64, v.y as f64);
                     let nv = (vx * vx + vy * vy).sqrt();
@@ -1250,7 +1385,10 @@ mod rounding_spec {
                     let (px, py) = (p.x as f64, p.y as f64);
                     let dl = (hit.x as f64 - px) * vh.1 - (hit.y as f64 - py) * vh.0;
                     let lb = spec::offline_bound(U, e4(), t as f64, vh.0, vh.1, px, py);
-                    assert!(dl.abs() <= lb * (1.0 + 1e-9) + 1e-15, "off-ray {dl:e} > proved {lb:e}");
+                    assert!(
+                        dl.abs() <= lb * (1.0 + 1e-9) + 1e-15,
+                        "off-ray {dl:e} > proved {lb:e}"
+                    );
                     worst_l = worst_l.max(dl.abs() / lb);
                     // reflect_error (skip corner retro-reflections).
                     if v2 == curve.reflect(hit, v) {
@@ -1263,7 +1401,10 @@ mod rounding_spec {
                         let r = (vx - 2.0 * d * gh.0, vy - 2.0 * d * gh.1);
                         let bound = reflect_bound(vx.abs().max(vy.abs()));
                         let err = (v2.x as f64 - r.0).abs().max((v2.y as f64 - r.1).abs());
-                        assert!(err <= bound * (1.0 + 1e-9) + 1e-15, "reflect {err:e} > proved {bound:e}");
+                        assert!(
+                            err <= bound * (1.0 + 1e-9) + 1e-15,
+                            "reflect {err:e} > proved {bound:e}"
+                        );
                         worst_r = worst_r.max(err / bound);
                         n += 1;
                     }
@@ -1272,7 +1413,9 @@ mod rounding_spec {
                 }
             }
         }
-        eprintln!("worst measured / proved: reflect {worst_r:.3}, off-ray {worst_l:.3} over {n} bounces");
+        eprintln!(
+            "worst measured / proved: reflect {worst_r:.3}, off-ray {worst_l:.3} over {n} bounces"
+        );
         assert!(n > 1000);
     }
 }
@@ -1299,7 +1442,10 @@ mod exact_spec {
     /// `0 ∈ x`, with `x` tight.
     #[track_caller]
     fn zero(x: I, what: &str) {
-        assert!(x.width() < TIGHT, "{what}: enclosure too wide to mean anything: {x:?}");
+        assert!(
+            x.width() < TIGHT,
+            "{what}: enclosure too wide to mean anything: {x:?}"
+        );
         assert!(x.contains(0.0), "{what}: 0 ∉ {x:?}");
     }
 
@@ -1313,7 +1459,11 @@ mod exact_spec {
         let (a, b) = ab();
         let l1 = I::pt(rng.range(-2.0, c.b - 0.05));
         let l2 = I::pt(rng.range(c.b + 0.05, c.a - 0.05));
-        (l1, l2, geom::intersections(a, b, l1, l2).expect("corner_exists"))
+        (
+            l1,
+            l2,
+            geom::intersections(a, b, l1, l2).expect("corner_exists"),
+        )
     }
 
     /// `corner_on_both`: `geom::intersections` lands on both quadrics.
@@ -1357,10 +1507,16 @@ mod exact_spec {
         let mut rng = Rng::new(82);
         for _ in 0..500 {
             // A point exactly on the caustic Λ: a corner of (Λ, other).
-            let (big, other) = if rng.next_u64() % 2 == 0 {
-                (rng.range(-1.0, c.b - 0.05), rng.range(c.b + 0.05, c.a - 0.05))
+            let (big, other) = if rng.next_u64().is_multiple_of(2) {
+                (
+                    rng.range(-1.0, c.b - 0.05),
+                    rng.range(c.b + 0.05, c.a - 0.05),
+                )
             } else {
-                (rng.range(c.b + 0.05, c.a - 0.05), rng.range(-1.0, c.b - 0.05))
+                (
+                    rng.range(c.b + 0.05, c.a - 0.05),
+                    rng.range(-1.0, c.b - 0.05),
+                )
             };
             let (lam, oth) = (I::pt(big), I::pt(other));
             let p = geom::intersections(a, b, lam, oth).unwrap()[(rng.next_u64() % 4) as usize];
@@ -1428,7 +1584,10 @@ mod exact_spec {
             if spec::energy(v.0, v.1).val() < 1e-2 {
                 continue;
             }
-            zero(geom::caustic(a, b, p, v) - lam_of(a, b, p, v), "caustic − F/E");
+            zero(
+                geom::caustic(a, b, p, v) - lam_of(a, b, p, v),
+                "caustic − F/E",
+            );
         }
     }
 
@@ -1447,7 +1606,10 @@ mod exact_spec {
             let (d1, d2) = geom::lam_dots(a, b, p, v, l1, l2);
             for (d, l) in [(d1, l1), (d2, l2)] {
                 let lhs = (d * (l1 - l2)).powi(2);
-                zero(lhs - I::lit(4.0) * spec::p_cubic(a, b, big, l) * e, "chart speed law");
+                zero(
+                    lhs - I::lit(4.0) * spec::p_cubic(a, b, big, l) * e,
+                    "chart speed law",
+                );
             }
             let w = geom::reflect(a, b, l1, p, v);
             let (e1, e2) = geom::lam_dots(a, b, p, w, l1, l2);
@@ -1501,7 +1663,10 @@ mod hooke_spec {
                 let (p, v) = state(&mut rng);
                 let t = rng.range(0.0, 3.0) as f64;
                 let (c, s) = fl.propagator(t);
-                assert!(rel(c * c + fl.k() * s * s, 1.0) < 1e-12, "wronskian k={k} t={t}");
+                assert!(
+                    rel(c * c + fl.k() * s * s, 1.0) < 1e-12,
+                    "wronskian k={k} t={t}"
+                );
                 let hstep = 1e-5;
                 let (pm, vm) = fl.advance(p, v, t - hstep);
                 let (pp, vp) = fl.advance(p, v, t + hstep);
@@ -1512,7 +1677,10 @@ mod hooke_spec {
                     ((vp.0 - vm.0) / (2.0 * hstep), -fl.k() * p0.0),
                     ((vp.1 - vm.1) / (2.0 * hstep), -fl.k() * p0.1),
                 ] {
-                    assert!((d - want).abs() < 1e-5 * (1.0 + want.abs()), "k={k}: {d} vs {want}");
+                    assert!(
+                        (d - want).abs() < 1e-5 * (1.0 + want.abs()),
+                        "k={k}: {d} vs {want}"
+                    );
                 }
             }
         }
@@ -1564,10 +1732,16 @@ mod hooke_spec {
                     continue;
                 };
                 hits += 1;
-                assert!(spec::q(a, b, 0.0, hp.0, hp.1).abs() < 1e-9, "k={k}: hit off wall");
+                assert!(
+                    spec::q(a, b, 0.0, hp.0, hp.1).abs() < 1e-9,
+                    "k={k}: hit off wall"
+                );
                 for i in 1..400 {
                     let (q, _) = fl.advance(p, v, t * i as f64 / 400.0);
-                    assert!(spec::q(a, b, 0.0, q.0, q.1) < 1e-9, "k={k}: earlier crossing");
+                    assert!(
+                        spec::q(a, b, 0.0, q.0, q.1) < 1e-9,
+                        "k={k}: earlier crossing"
+                    );
                 }
             }
             assert!(hits > 50, "k={k}: only {hits} hits");
@@ -1593,12 +1767,18 @@ mod hooke_spec {
                 if disc <= 0.0 {
                     continue;
                 }
-                for mu in [(-qb + disc.sqrt()) / (2.0 * qa), (-qb - disc.sqrt()) / (2.0 * qa)] {
+                for mu in [
+                    (-qb + disc.sqrt()) / (2.0 * qa),
+                    (-qb - disc.sqrt()) / (2.0 * qa),
+                ] {
                     if (mu - a).abs() < 1e-2 || (mu - b).abs() < 1e-2 || mu > a {
                         continue;
                     }
                     let phi = spec::phi(a, b, k, hh, kk, mu);
-                    assert!(phi.abs() < 1e-8 * (1.0 + kk.abs() + hh.abs()), "Φ(μ) = {phi}");
+                    assert!(
+                        phi.abs() < 1e-8 * (1.0 + kk.abs() + hh.abs()),
+                        "Φ(μ) = {phi}"
+                    );
                     // Identity: B² − (A − E)(D − kE) = (a−μ)(b−μ)Φ(μ) = 0.
                     let e = (a - mu) * (b - mu);
                     let dsc = spec::hit_b(a, b, mu, p.0, p.1, v.0, v.1).powi(2)
@@ -1615,7 +1795,10 @@ mod hooke_spec {
                         hi = hi.max(val);
                     }
                     let scale = 1.0 + hi.abs().max(lo.abs());
-                    assert!(lo > -1e-6 * scale || hi < 1e-6 * scale, "k={k} μ={mu}: [{lo}, {hi}]");
+                    assert!(
+                        lo > -1e-6 * scale || hi < 1e-6 * scale,
+                        "k={k} μ={mu}: [{lo}, {hi}]"
+                    );
                     checked += 1;
                 }
             }
@@ -1646,7 +1829,10 @@ mod hooke_spec {
     #[test]
     fn trace_conserves_h_and_k_on_every_confocal_preset() {
         let mut rng = Rng::new(35);
-        for preset in billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal) {
+        for preset in billiards::presets::all_presets()
+            .into_iter()
+            .filter(|p| p.is_confocal)
+        {
             let dom = &preset.domain;
             let mut bounces = 0;
             for &k in &[0.8f32, 0.2, -0.4] {
@@ -1655,10 +1841,21 @@ mod hooke_spec {
                     let arcs = hooke::trace(dom, p0, v0, k, 200);
                     assert!(!arcs.is_empty(), "{}: empty trace", preset.label);
                     bounces += arcs.len() - 1;
-                    let (h0, k0) = (h2(k as f64, arcs[0].p, arcs[0].v), kh(k as f64, arcs[0].p, arcs[0].v));
+                    let (h0, k0) = (
+                        h2(k as f64, arcs[0].p, arcs[0].v),
+                        kh(k as f64, arcs[0].p, arcs[0].v),
+                    );
                     for (i, arc) in arcs.iter().enumerate() {
-                        assert!(rel(h2(k as f64, arc.p, arc.v), h0) < 1e-9, "{}: 2h at bounce {i}", preset.label);
-                        assert!(rel(kh(k as f64, arc.p, arc.v), k0) < 1e-9, "{}: K at bounce {i}", preset.label);
+                        assert!(
+                            rel(h2(k as f64, arc.p, arc.v), h0) < 1e-9,
+                            "{}: 2h at bounce {i}",
+                            preset.label
+                        );
+                        assert!(
+                            rel(kh(k as f64, arc.p, arc.v), k0) < 1e-9,
+                            "{}: K at bounce {i}",
+                            preset.label
+                        );
                     }
                 }
             }
@@ -1672,22 +1869,36 @@ mod hooke_spec {
     fn trace_stays_in_accessible_region() {
         let (a, b) = ab();
         let mut rng = Rng::new(36);
-        for preset in billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal) {
+        for preset in billiards::presets::all_presets()
+            .into_iter()
+            .filter(|p| p.is_confocal)
+        {
             let dom = &preset.domain;
             for &k in &[0.8f32, -0.4] {
                 let (p0, v0) = start_inside(dom, &mut rng).unwrap();
                 let arcs = hooke::trace(dom, p0, v0, k, 60);
-                let (hh, kk) = (h2(k as f64, arcs[0].p, arcs[0].v), kh(k as f64, arcs[0].p, arcs[0].v));
+                let (hh, kk) = (
+                    h2(k as f64, arcs[0].p, arcs[0].v),
+                    kh(k as f64, arcs[0].p, arcs[0].v),
+                );
                 let tol = 1e-6 * (1.0 + hh.abs() + kk.abs());
                 for arc in &arcs {
                     for i in 0..=20 {
                         let (q, _) = arc.flight.advance(arc.p, arc.v, arc.t * i as f64 / 20.0);
                         let (l1, l2) = geom::confocal_coords(a, b, q.0, q.1);
                         if l1 < b - 1e-6 {
-                            assert!(spec::phi(a, b, k as f64, hh, kk, l1) > -tol, "{}: Φ(λ₁) < 0", preset.label);
+                            assert!(
+                                spec::phi(a, b, k as f64, hh, kk, l1) > -tol,
+                                "{}: Φ(λ₁) < 0",
+                                preset.label
+                            );
                         }
                         if l2 > b + 1e-6 && l2 < a - 1e-6 {
-                            assert!(spec::phi(a, b, k as f64, hh, kk, l2) < tol, "{}: Φ(λ₂) > 0", preset.label);
+                            assert!(
+                                spec::phi(a, b, k as f64, hh, kk, l2) < tol,
+                                "{}: Φ(λ₂) > 0",
+                                preset.label
+                            );
                         }
                     }
                 }
@@ -1709,7 +1920,11 @@ mod hooke_spec {
                 let t = rng.range(0.0, 1.0) as f64;
                 let (q, w) = fl.advance(p, v, t);
                 let (l1, l2) = geom::confocal_coords(a, b, q.0, q.1);
-                if (l2 - l1) < 0.05 || (l1 - b).abs() < 0.05 || (l2 - b).abs() < 0.05 || (a - l2) < 0.05 {
+                if (l2 - l1) < 0.05
+                    || (l1 - b).abs() < 0.05
+                    || (l2 - b).abs() < 0.05
+                    || (a - l2) < 0.05
+                {
                     continue; // folds and foci: λ is not smooth there
                 }
                 let hs = 1e-6;
@@ -1718,10 +1933,16 @@ mod hooke_spec {
                 let (p1, p2) = geom::confocal_coords(a, b, qp.0, qp.1);
                 let (m1, m2) = geom::confocal_coords(a, b, qm.0, qm.1);
                 let (hh, kk) = (h2(k, q, w), kh(k, q, w));
-                for (lam, other, d) in [(l1, l2, (p1 - m1) / (2.0 * hs)), (l2, l1, (p2 - m2) / (2.0 * hs))] {
+                for (lam, other, d) in [
+                    (l1, l2, (p1 - m1) / (2.0 * hs)),
+                    (l2, l1, (p2 - m2) / (2.0 * hs)),
+                ] {
                     let lhs = (lam - other).powi(2) * d * d;
                     let rhs = 4.0 * spec::r_quartic(a, b, k, hh, kk, lam);
-                    assert!((lhs - rhs).abs() < 1e-5 * (1.0 + rhs.abs()), "k={k}: {lhs} vs {rhs}");
+                    assert!(
+                        (lhs - rhs).abs() < 1e-5 * (1.0 + rhs.abs()),
+                        "k={k}: {lhs} vs {rhs}"
+                    );
                 }
                 n += 1;
             }
@@ -1734,7 +1955,10 @@ mod hooke_spec {
     #[test]
     fn k_zero_is_the_free_trace() {
         let mut rng = Rng::new(38);
-        for preset in billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal) {
+        for preset in billiards::presets::all_presets()
+            .into_iter()
+            .filter(|p| p.is_confocal)
+        {
             let dom = &preset.domain;
             let (p0, v0) = start_inside(dom, &mut rng).unwrap();
             let free = dom.trace(p0, v0, 8);
@@ -1742,7 +1966,11 @@ mod hooke_spec {
             for (i, (arc, (_, hit))) in arcs.iter().zip(&free).enumerate() {
                 let (e, _) = arc.end();
                 let d = vec2(e.0 as f32, e.1 as f32).distance(*hit);
-                assert!(d < 2e-3 * (1 + i) as f32, "{}: bounce {i} off by {d}", preset.label);
+                assert!(
+                    d < 2e-3 * (1 + i) as f32,
+                    "{}: bounce {i} off by {d}",
+                    preset.label
+                );
             }
         }
     }
@@ -1756,14 +1984,20 @@ mod hooke_spec {
         use billiards::molecule::{topology, Grid};
         let mut rng = Rng::new(39);
         let reflex = |m: &Vec<Vec<bool>>, vi: usize, vj: usize| {
-            let get = |i: usize, j: usize| m.get(i).and_then(|r| r.get(j)).copied().unwrap_or(false);
+            let get =
+                |i: usize, j: usize| m.get(i).and_then(|r| r.get(j)).copied().unwrap_or(false);
             if vi == 0 || vj == 0 {
                 return false;
             }
-            [get(vi - 1, vj - 1), get(vi, vj - 1), get(vi - 1, vj), get(vi, vj)]
-                .iter()
-                .filter(|&&c| c)
-                .count()
+            [
+                get(vi - 1, vj - 1),
+                get(vi, vj - 1),
+                get(vi - 1, vj),
+                get(vi, vj),
+            ]
+            .iter()
+            .filter(|&&c| c)
+            .count()
                 == 3
         };
         let grid = |m: &Vec<Vec<bool>>| Grid {
@@ -1775,33 +2009,49 @@ mod hooke_spec {
         for _ in 0..400 {
             let (nx, ny) = (5usize, 6usize);
             // An "L" of random arm lengths: full rectangle minus a corner block.
-            let (ci, cj) = ((rng.range(1.0, 4.0)) as usize, (rng.range(1.0, 5.0)) as usize);
-            let s: Vec<Vec<bool>> = (0..nx).map(|i| (0..ny).map(|j| i < ci || j < cj).collect()).collect();
+            let (ci, cj) = (
+                (rng.range(1.0, 4.0)) as usize,
+                (rng.range(1.0, 5.0)) as usize,
+            );
+            let s: Vec<Vec<bool>> = (0..nx)
+                .map(|i| (0..ny).map(|j| i < ci || j < cj).collect())
+                .collect();
             let i0 = rng.range(0.0, 3.0) as usize;
             let i1 = (i0 + 1 + rng.range(0.0, 4.0) as usize).min(nx);
             let j0 = rng.range(0.0, 2.0) as usize;
             let j1 = (j0 + 1 + rng.range(0.0, 2.0) as usize).min(ny);
             let j2 = (j1 + 1).min(ny);
             let j3 = (j2 + rng.range(0.0, 3.0) as usize).min(ny);
-            let in_box = |i: usize, j: usize, lo: usize, hi: usize| i >= i0 && i < i1 && j >= lo && j < hi;
+            let in_box =
+                |i: usize, j: usize, lo: usize, hi: usize| i >= i0 && i < i1 && j >= lo && j < hi;
             let one: Vec<Vec<bool>> = (0..nx)
                 .map(|i| (0..ny).map(|j| s[i][j] && in_box(i, j, j0, j1)).collect())
                 .collect();
             let count_inside = |lo: usize, hi: usize| {
                 (0..=nx)
                     .flat_map(|vi| (0..=ny).map(move |vj| (vi, vj)))
-                    .filter(|&(vi, vj)| reflex(&s, vi, vj) && i0 < vi && vi < i1 && lo < vj && vj < hi)
+                    .filter(|&(vi, vj)| {
+                        reflex(&s, vi, vj) && i0 < vi && vi < i1 && lo < vj && vj < hi
+                    })
                     .count() as u32
             };
             let t = topology(&grid(&one));
             if t.empty {
                 continue;
             }
-            assert_eq!(t.genus, vec![1 + count_inside(j0, j1)], "box [{i0},{i1})×[{j0},{j1}), corner ({ci},{cj})");
+            assert_eq!(
+                t.genus,
+                vec![1 + count_inside(j0, j1)],
+                "box [{i0},{i1})×[{j0},{j1}), corner ({ci},{cj})"
+            );
             // Two boxes with a gap: one surface per box.
             if j3 > j2 {
                 let two: Vec<Vec<bool>> = (0..nx)
-                    .map(|i| (0..ny).map(|j| s[i][j] && (in_box(i, j, j0, j1) || in_box(i, j, j2, j3))).collect())
+                    .map(|i| {
+                        (0..ny)
+                            .map(|j| s[i][j] && (in_box(i, j, j0, j1) || in_box(i, j, j2, j3)))
+                            .collect()
+                    })
                     .collect();
                 let t2 = topology(&grid(&two));
                 let second = (i0..i1).any(|i| (j2..j3).any(|j| s[i][j]));
@@ -1829,7 +2079,10 @@ mod hooke_level_spec {
     use std::f64::consts::{PI, TAU};
 
     fn confocal_presets() -> Vec<billiards::presets::Preset> {
-        billiards::presets::all_presets().into_iter().filter(|p| p.is_confocal).collect()
+        billiards::presets::all_presets()
+            .into_iter()
+            .filter(|p| p.is_confocal)
+            .collect()
     }
 
     /// A regular `s` for `(preset, k)`: the middle of the widest gap between
@@ -1864,7 +2117,11 @@ mod hooke_level_spec {
                             let hh = spec::h_energy(k as f64, x, y, u, w);
                             let kk = spec::k_hooke(a, b, k as f64, x, y, u, w);
                             assert!((hh - h2).abs() < 1e-4 * h2, "{}: 2h {hh} vs {h2}", p.label);
-                            assert!((kk - s as f64 * h2).abs() < 1e-3 * (1.0 + kk.abs()), "{}: K", p.label);
+                            assert!(
+                                (kk - s as f64 * h2).abs() < 1e-3 * (1.0 + kk.abs()),
+                                "{}: K",
+                                p.label
+                            );
                             n += 1;
                         }
                     }
@@ -1883,13 +2140,22 @@ mod hooke_level_spec {
         let mut checked = 0;
         for p in confocal_presets() {
             let chart = Chart::of_domain(&p.domain).unwrap();
-            for (k, scale) in [(0.6f32, 1.0), (0.15, 1.0), (-0.4, 1.0), (0.6, 0.4), (1.5, 0.3)] {
+            for (k, scale) in [
+                (0.6f32, 1.0),
+                (0.15, 1.0),
+                (-0.4, 1.0),
+                (0.6, 0.4),
+                (1.5, 0.3),
+            ] {
                 let h2 = scale * hooke_level::energy_for(&p.domain, k);
                 for s in regular_levels_at(&chart, k, h2).into_iter().step_by(3) {
                     let info = LevelInfo::new(&chart, Level::new(&chart, k as f64, h2, s as f64));
                     for (_, list) in hooke_level::starts_by_surface(&p.domain, &info, 1) {
                         let (q0, v0) = list[0];
-                        if info.angles(q0.x as f64, q0.y as f64, v0.x as f64, v0.y as f64).is_none() {
+                        if info
+                            .angles(q0.x as f64, q0.y as f64, v0.x as f64, v0.y as f64)
+                            .is_none()
+                        {
                             continue; // genus ≥ 2: no torus
                         }
                         let arcs = billiards::hooke::trace(&p.domain, q0, v0, k, 25);
@@ -1900,7 +2166,8 @@ mod hooke_level_spec {
                             let m = 400;
                             for i in 0..m {
                                 let dt = arc.t / m as f64;
-                                let (q, w) = arc.flight.advance(arc.p, arc.v, dt * (i as f64 + 0.5));
+                                let (q, w) =
+                                    arc.flight.advance(arc.p, arc.v, dt * (i as f64 + 0.5));
                                 let (l1, l2) = hooke_level::chart_point(&info.level, q.0, q.1);
                                 let Some((t1, t2)) = info.angles(q.0, q.1, w.0, w.1) else {
                                     panic!("{}: k={k} s={s}: trace left the torus family at λ=({l1},{l2}) roots={:?} xs={:?} ys={:?} inside={:?} phi=({},{})", p.label, info.level.roots(), info.grid.xs, info.grid.ys, info.grid.inside, info.level.phi(l1), info.level.phi(l2));
@@ -1908,8 +2175,11 @@ mod hooke_level_spec {
                                 if let Some((p1, p2)) = prev {
                                     let d = |a: f64, b: f64| (a - b + PI).rem_euclid(TAU) - PI;
                                     let (d1, d2) = (d(t1, p1), d(t2, p2));
-                                    assert!(d1.abs() < 0.35 && d2.abs() < 0.35,
-                                        "{}: k={k} s={s}: angle jump ({d1:.3}, {d2:.3}) at {q:?}", p.label);
+                                    assert!(
+                                        d1.abs() < 0.35 && d2.abs() < 0.35,
+                                        "{}: k={k} s={s}: angle jump ({d1:.3}, {d2:.3}) at {q:?}",
+                                        p.label
+                                    );
                                     un1 += d1;
                                     un2 += d2;
                                 }
@@ -1922,12 +2192,23 @@ mod hooke_level_spec {
                         for col in [1usize, 2] {
                             let n = samples.len() as f64;
                             let pick = |s: &(f64, f64, f64)| if col == 1 { s.1 } else { s.2 };
-                            let (mt, my) = (samples.iter().map(|s| s.0).sum::<f64>() / n, samples.iter().map(pick).sum::<f64>() / n);
-                            let sxy: f64 = samples.iter().map(|s| (s.0 - mt) * (pick(s) - my)).sum();
+                            let (mt, my) = (
+                                samples.iter().map(|s| s.0).sum::<f64>() / n,
+                                samples.iter().map(pick).sum::<f64>() / n,
+                            );
+                            let sxy: f64 =
+                                samples.iter().map(|s| (s.0 - mt) * (pick(s) - my)).sum();
                             let sxx: f64 = samples.iter().map(|s| (s.0 - mt).powi(2)).sum();
                             let slope = sxy / sxx;
-                            let worst = samples.iter().map(|s| (pick(s) - my - slope * (s.0 - mt)).abs()).fold(0.0, f64::max);
-                            assert!(worst < 0.15, "{}: k={k} s={s}: θ{col} off its line by {worst:.3}", p.label);
+                            let worst = samples
+                                .iter()
+                                .map(|s| (pick(s) - my - slope * (s.0 - mt)).abs())
+                                .fold(0.0, f64::max);
+                            assert!(
+                                worst < 0.15,
+                                "{}: k={k} s={s}: θ{col} off its line by {worst:.3}",
+                                p.label
+                            );
                         }
                         checked += 1;
                     }
@@ -1942,16 +2223,36 @@ mod hooke_level_spec {
     #[test]
     fn small_k_counts_match_the_free_billiard() {
         for p in confocal_presets() {
-            let Some(st) = billiards::confocal::ConfocalStructure::of_domain(&p.domain) else { continue };
+            let Some(st) = billiards::confocal::ConfocalStructure::of_domain(&p.domain) else {
+                continue;
+            };
             if !(st.is_quadrilateral || st.is_full_ellipse) {
                 continue;
             }
             let chart = Chart::of_domain(&p.domain).unwrap();
             for s in regular_levels(&p.domain, &chart, 1e-4) {
-                let v = HookeView::build(&p.domain, &chart, 1e-4, hooke_level::energy_for(&p.domain, 1e-4), s, false, None);
-                assert_eq!(v.surfaces.len() as u32, st.regime(s).n_tori(), "{}: s={s}", p.label);
+                let v = HookeView::build(
+                    &p.domain,
+                    &chart,
+                    1e-4,
+                    hooke_level::energy_for(&p.domain, 1e-4),
+                    s,
+                    false,
+                    None,
+                );
+                assert_eq!(
+                    v.surfaces.len() as u32,
+                    st.regime(s).n_tori(),
+                    "{}: s={s}",
+                    p.label
+                );
                 assert!(v.surfaces.iter().all(|&g| g == 1));
-                assert_eq!(v.starts.len(), v.surfaces.len(), "{}: one start per torus", p.label);
+                assert_eq!(
+                    v.starts.len(),
+                    v.surfaces.len(),
+                    "{}: one start per torus",
+                    p.label
+                );
             }
         }
     }
@@ -1960,14 +2261,30 @@ mod hooke_level_spec {
     /// jumps for every `k`, and the double torus appears between them.
     #[test]
     fn l_shape_has_genus_jumps_with_a_potential() {
-        let p = confocal_presets().into_iter().find(|p| p.label.starts_with("L-shape")).unwrap();
+        let p = confocal_presets()
+            .into_iter()
+            .find(|p| p.label.starts_with("L-shape"))
+            .unwrap();
         let chart = Chart::of_domain(&p.domain).unwrap();
         for &k in &[0.5f32, -0.3] {
             let m = hooke_level::markers(&chart, k, hooke_level::energy_for(&p.domain, k));
-            assert!(m.iter().any(|m| m.label == "genus jump"), "k={k}: no genus jump");
-            let genus2 = regular_levels(&p.domain, &chart, k)
-                .into_iter()
-                .any(|s| HookeView::build(&p.domain, &chart, k, hooke_level::energy_for(&p.domain, k), s, false, None).surfaces.contains(&2));
+            assert!(
+                m.iter().any(|m| m.label == "genus jump"),
+                "k={k}: no genus jump"
+            );
+            let genus2 = regular_levels(&p.domain, &chart, k).into_iter().any(|s| {
+                HookeView::build(
+                    &p.domain,
+                    &chart,
+                    k,
+                    hooke_level::energy_for(&p.domain, k),
+                    s,
+                    false,
+                    None,
+                )
+                .surfaces
+                .contains(&2)
+            });
             assert!(genus2, "k={k}: no genus-2 level");
         }
     }
@@ -1986,14 +2303,27 @@ mod hooke_level_spec {
             }
             for &k in &[0.6f32, -0.4] {
                 for s in regular_levels(&p.domain, &chart, k).into_iter().step_by(4) {
-                    let v = HookeView::build(&p.domain, &chart, k, hooke_level::energy_for(&p.domain, k), s, true, None);
+                    let v = HookeView::build(
+                        &p.domain,
+                        &chart,
+                        k,
+                        hooke_level::energy_for(&p.domain, k),
+                        s,
+                        true,
+                        None,
+                    );
                     for (pt, _) in &v.boundary {
                         let off = |t: f32| {
                             let t = t.rem_euclid(std::f32::consts::TAU);
-                            t.min((t - std::f32::consts::PI).abs()).min(std::f32::consts::TAU - t)
+                            t.min((t - std::f32::consts::PI).abs())
+                                .min(std::f32::consts::TAU - t)
                         };
                         let d = off(pt.theta1).min(off(pt.theta2));
-                        assert!(d < 0.05, "{}: k={k} s={s}: boundary point off end circles by {d}", p.label);
+                        assert!(
+                            d < 0.05,
+                            "{}: k={k} s={s}: boundary point off end circles by {d}",
+                            p.label
+                        );
                         n += 1;
                     }
                 }
@@ -2009,16 +2339,30 @@ mod hooke_level_spec {
     /// `pseudo::unified_embed` draws.
     #[test]
     fn l_flat_surface_has_spine_and_handle() {
-        let p = confocal_presets().into_iter().find(|p| p.label.starts_with("L-shape")).unwrap();
+        let p = confocal_presets()
+            .into_iter()
+            .find(|p| p.label.starts_with("L-shape"))
+            .unwrap();
         let chart = Chart::of_domain(&p.domain).unwrap();
         let k = 0.5f32;
         let mut seen = false;
         for s in regular_levels(&p.domain, &chart, k) {
-            let v = HookeView::build(&p.domain, &chart, k, hooke_level::energy_for(&p.domain, k), s, true, None);
+            let v = HookeView::build(
+                &p.domain,
+                &chart,
+                k,
+                hooke_level::energy_for(&p.domain, k),
+                s,
+                true,
+                None,
+            );
             let f = v.flat.expect("L levels draw the flat surface");
             let g = &f.geo;
             if !v.surfaces.contains(&2) {
-                assert!(g.d1 == 0.0 && g.d2 == 0.0 && g.pinch.is_empty(), "torus level with a handle");
+                assert!(
+                    g.d1 == 0.0 && g.d2 == 0.0 && g.pinch.is_empty(),
+                    "torus level with a handle"
+                );
                 continue;
             }
             seen = true;
@@ -2029,7 +2373,10 @@ mod hooke_level_spec {
                 assert!(q.u1 >= g.origin.0 - tol && q.u1 <= g.origin.0 + g.u1_extent + tol);
                 assert!(q.u2 >= g.origin.1 - tol && q.u2 <= g.origin.1 + g.u2_extent + tol);
                 if q.u1 > g.split + tol {
-                    assert!(q.u2 >= g.attach.0 - tol && q.u2 <= g.attach.1 + tol, "handle point off its band");
+                    assert!(
+                        q.u2 >= g.attach.0 - tol && q.u2 <= g.attach.1 + tol,
+                        "handle point off its band"
+                    );
                 }
             }
             assert!(!f.boundary.is_empty());
@@ -2043,8 +2390,16 @@ mod hooke_level_spec {
         for p in confocal_presets() {
             let chart = Chart::of_domain(&p.domain).unwrap();
             let m = hooke_level::markers(&chart, 0.5, hooke_level::energy_for(&p.domain, 0.5));
-            for c in m.iter().filter(|m| matches!(m.label, "birth" | "death" | "split/merge")) {
-                assert!(hooke_level::collapse(&m, c.lam).0 < 1e-6, "{}: {}", p.label, c.label);
+            for c in m
+                .iter()
+                .filter(|m| matches!(m.label, "birth" | "death" | "split/merge"))
+            {
+                assert!(
+                    hooke_level::collapse(&m, c.lam).0 < 1e-6,
+                    "{}: {}",
+                    p.label,
+                    c.label
+                );
             }
             let (lo, hi) = (m.first().unwrap().lam, m.last().unwrap().lam);
             let mut prev = hooke_level::collapse(&m, lo).0;

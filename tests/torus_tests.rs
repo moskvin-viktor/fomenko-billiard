@@ -80,11 +80,11 @@ fn assert_is_2d_torus(points: &[[f32; 4]], label: &str) {
     let mut occupied = 0;
     let mut max_row = 0;
     let mut max_col = 0;
-    for i in 0..N {
+    for (i, row) in bins.iter().enumerate().take(N) {
         let mut r = 0;
         let mut c = 0;
-        for j in 0..N {
-            if bins[i][j] > 0 {
+        for (j, &cell) in row.iter().enumerate().take(N) {
+            if cell > 0 {
                 occupied += 1;
                 r += 1;
             }
@@ -251,14 +251,12 @@ fn assert_torus_well_filled(
         bins[i][j] += 1;
     }
 
-    let mut occupied = 0;
-    for i in 0..N {
-        for j in 0..N {
-            if bins[i][j] > 0 {
-                occupied += 1;
-            }
-        }
-    }
+    let occupied: usize = bins
+        .iter()
+        .take(N)
+        .flat_map(|row| row.iter().take(N))
+        .filter(|&&count| count > 0)
+        .count();
     let area_frac = occupied as f32 / (N * N) as f32;
 
     // A well-filled torus should cover a substantial fraction of the surface.
@@ -573,11 +571,11 @@ fn test_num_tori_matches_regions() {
 
         // Ellipse caustic → one torus spanning both x-halves.
         let cloud = sample_filled_torus(domain, ellipse_lambda(domain), 40);
-        assert_num_tori(&cloud, false, &format!("{}", preset.label));
+        assert_num_tori(&cloud, false, preset.label);
 
         // Hyperbola caustic → two tori (left and right lobes).
         let cloud = sample_filled_torus(domain, hyperbola_lambda(domain), 40);
-        assert_num_tori(&cloud, true, &format!("{}", preset.label));
+        assert_num_tori(&cloud, true, preset.label);
     }
 }
 

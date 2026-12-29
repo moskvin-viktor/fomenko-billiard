@@ -156,7 +156,12 @@ pub fn draw_trajectory(flights: &[Vec<Vec2>], cam: &Camera, w: f32, h: f32) {
         let Some(&b) = pts.last() else { continue };
         let t = i as f32 / n as f32;
         let sb = cam.world_to_screen(b, w, h);
-        draw_circle(sb.x, sb.y, 2.5 + (1.0 - t) * 2.0, hsl_to_rgb(30.0 + t * 200.0, 0.8, 0.7));
+        draw_circle(
+            sb.x,
+            sb.y,
+            2.5 + (1.0 - t) * 2.0,
+            hsl_to_rgb(30.0 + t * 200.0, 0.8, 0.7),
+        );
     }
 }
 

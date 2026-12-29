@@ -53,9 +53,7 @@ pub enum Manifold {
     /// Generic integrable level: a 2D Liouville torus surface (1 or 2 tori),
     /// sampled as dense phase trajectories.  The `torus_index` baked into each
     /// point tells the embedder which lobe it belongs to.
-    Torus2D {
-        trajectories: Vec<Vec<PhasePoint>>,
-    },
+    Torus2D { trajectories: Vec<Vec<PhasePoint>> },
     /// Degenerate critical level: the manifold collapsed to closed 1D curves,
     /// one per collapsed torus (two touching circles at the separatrix — the
     /// figure-eight).  Each circle is an ordered loop of torus-angle points,

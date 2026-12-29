@@ -124,14 +124,20 @@ fn hyperbolic_caustic_with_corner_is_genus2() {
 #[test]
 fn b_on_standard_l_is_regular_genus2() {
     let (dom, cf) = standard_l();
-    assert!(!billiards::pseudo::table_touches_focal(&table_of(&dom), &cf));
+    assert!(!billiards::pseudo::table_touches_focal(
+        &table_of(&dom),
+        &cf
+    ));
     let level = classify(&dom, 1.0);
     match level {
         Level::GenusSurface { region, .. } => {
             assert_eq!(region.genus, vec![2], "λc=b: genus should be 2");
             assert_eq!(region.n_components, 1);
         }
-        other => panic!("λc=b should be regular genus-2, got {:?}", level_kind(&other)),
+        other => panic!(
+            "λc=b should be regular genus-2, got {:?}",
+            level_kind(&other)
+        ),
     }
 }
 

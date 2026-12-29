@@ -70,7 +70,11 @@ impl DomainScale {
     /// Each factor is a smoothstep of the distance to the critical value,
     /// normalised by a fraction of the containing band, so mid-band tori are
     /// untouched and every factor reaches 0 exactly at the critical level.
-    pub fn morph_to_level(mut self, structure: &crate::confocal::ConfocalStructure, lam: f32) -> Self {
+    pub fn morph_to_level(
+        mut self,
+        structure: &crate::confocal::ConfocalStructure,
+        lam: f32,
+    ) -> Self {
         const WINDOW: f32 = 0.35;
         // Collapse factor for distance `d` to a critical value inside a band
         // of width `w`: 0 at the critical value, 1 past the morph window.
@@ -193,12 +197,8 @@ impl TorusRender {
         ctx: &DrawContext,
     ) {
         let geom_key = Self::geometry_key(trajectories, ctx.scale);
-        self.cache.draw(
-            ctx.cam.state_key(),
-            ctx.win_w,
-            ctx.win_h,
-            geom_key,
-            || {
+        self.cache
+            .draw(ctx.cam.state_key(), ctx.win_w, ctx.win_h, geom_key, || {
                 // The torus is drawn in screen space (projected by the orbit
                 // camera), so we reuse the existing point/line drawing into
                 // the target.
@@ -213,8 +213,7 @@ impl TorusRender {
                 crate::phase3d::draw_boundary_preimage(
                     boundary, ctx.scale, ctx.cam, ctx.win_w, ctx.win_h,
                 );
-            },
-        );
+            });
 
         // Bold red short trajectories on the torus surface, one per torus,
         // drawn on top of the cached texture each frame (cheap).

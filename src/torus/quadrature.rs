@@ -64,16 +64,15 @@ impl Libration {
             let sigma = p_t / ((lt - lo) * (hi - lt) * (r - lt));
             let q = |lam: f32| sigma * (r - lam);
 
-            let (xs, gs, w_full) = trapezoid_table(
-                knots,
-                0.0,
-                std::f32::consts::FRAC_PI_2,
-                |phi| {
+            let (xs, gs, w_full) =
+                trapezoid_table(knots, 0.0, std::f32::consts::FRAC_PI_2, |phi| {
                     let lam = lo + (hi - lo) * phi.sin().powi(2);
                     2.0 / q(lam).abs().sqrt()
-                },
+                });
+            debug_assert!(
+                w_full > 0.0,
+                "non-degenerate oval has a positive half-period"
             );
-            debug_assert!(w_full > 0.0, "non-degenerate oval has a positive half-period");
             Self {
                 lo,
                 hi,
@@ -90,7 +89,10 @@ impl Libration {
                 let lam = hi - s * s;
                 2.0 / p_without(lam, roots, k).abs().sqrt()
             });
-            debug_assert!(w_full > 0.0, "non-degenerate oval has a positive half-period");
+            debug_assert!(
+                w_full > 0.0,
+                "non-degenerate oval has a positive half-period"
+            );
             Self {
                 lo,
                 hi,
@@ -220,9 +222,13 @@ mod tests {
     fn ovals_have_positive_half_period() {
         let cf = ConfocalParams::standard();
         for lc in [0.2f32, 0.9, 1.1, 2.0, 3.5] {
-            for o in [Oval::lambda1(&cf, lc, 0.0), Oval::lambda2(&cf, lc, Some(2.5)), Oval::lambda2(&cf, lc, None)]
-                .into_iter()
-                .flatten()
+            for o in [
+                Oval::lambda1(&cf, lc, 0.0),
+                Oval::lambda2(&cf, lc, Some(2.5)),
+                Oval::lambda2(&cf, lc, None),
+            ]
+            .into_iter()
+            .flatten()
             {
                 let lib = Libration::new(&o, 512);
                 assert!(lib.w_full > 0.0 && lib.w_full.is_finite(), "{o:?}");
