@@ -84,29 +84,9 @@ pub fn to_flat(
 /// Find the cell `(i, j)` containing the flat point `(u1, u2)` given the
 /// monotone grid lines.
 fn cell_of(u1_lines: &[f32], u2_lines: &[f32], u1: f32, u2: f32) -> (usize, usize) {
-    let i = grid_index(u1_lines, u1);
-    let j = grid_index(u2_lines, u2);
+    let i = crate::table::grid_index(u1_lines, u1);
+    let j = crate::table::grid_index(u2_lines, u2);
     (i, j)
-}
-
-/// Index of the cell containing `x` in a monotone grid `lines` (length n+1,
-/// cells 0..n).  Clamped to the valid range.
-fn grid_index(lines: &[f32], x: f32) -> usize {
-    if lines.len() < 2 {
-        return 0;
-    }
-    let n = lines.len() - 1;
-    let mut lo = 0usize;
-    let mut hi = n;
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if x >= lines[mid + 1] {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo.min(n - 1)
 }
 
 /// The reflex-corner positions in flat `(u₁, u₂)` space for a level.  A segment

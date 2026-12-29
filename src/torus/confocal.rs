@@ -51,12 +51,12 @@ impl PhaseSample {
 /// other from the product `q / λ_big`.
 pub fn confocal(x: f32, y: f32, cf: &ConfocalParams) -> (f32, f32) {
     crate::geom::confocal_coords(cf.a, cf.b, x, y)
-    }
+}
 
 /// Caustic parameter `λc`.  Normalizes `v`, so any speed is fine.
 pub fn caustic(s: &PhaseSample, cf: &ConfocalParams) -> f32 {
     crate::geom::caustic(cf.a, cf.b, (s.x, s.y), (s.vx, s.vy))
-    }
+}
 
 /// Unfolded angle around the ellipse `λ = λ₁`.  Exact:
 /// `x = √(a − λ₁) cos ν`, `y = √(b − λ₁) sin ν`.
@@ -70,4 +70,4 @@ pub fn nu_angle(x: f32, y: f32, lam1: f32, cf: &ConfocalParams) -> f32 {
 /// of the quadratic — no square roots, no branch ambiguity.
 pub fn lam_dots(s: &PhaseSample, lam1: f32, lam2: f32, cf: &ConfocalParams) -> (f32, f32) {
     crate::geom::lam_dots(cf.a, cf.b, (s.x, s.y), (s.vx, s.vy), lam1, lam2)
-    }
+}

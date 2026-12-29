@@ -73,7 +73,7 @@ pub struct Transition {
 /// The finite set of critical caustic values: table edge coordinates plus the
 /// focal value `b`, restricted to the swept range `(0, lam2_top - eps)`.
 pub fn critical_values(table: &Table, cf: &ConfocalParams, eps: f32) -> Vec<f32> {
-    let top = *table.hyp.last().unwrap();
+    let top = table.hyp_max();
     let mut cands: Vec<f32> = table
         .ell
         .iter()
@@ -92,7 +92,7 @@ pub fn critical_values(table: &Table, cf: &ConfocalParams, eps: f32) -> Vec<f32>
 /// The topology signature at a level.
 pub fn topo_signature(table: &Table, cf: &ConfocalParams, lc: f32) -> Signature {
     let t = topology(&accessible_grid(table, cf, lc));
-    let mut genus = t.genus.clone();
+    let mut genus = t.genus;
     genus.sort_unstable();
     Signature {
         n_components: t.n_components,

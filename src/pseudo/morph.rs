@@ -70,7 +70,7 @@ pub struct FlatMorph {
     pub tube_collapse: f32,
 }
 
-fn smoothstep(x: f32) -> f32 {
+pub(crate) fn smoothstep(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
@@ -89,7 +89,7 @@ fn main_lobe_radii(m: &FlatMorph) -> (f32, f32) {
 /// vanishes exactly when the handle does; `collapse` is extrinsic (distance
 /// of λ to the reachable band ends `{0, hyp_max}`).
 pub fn flat_morph(geo: &LevelGeometry, tab: &Table, _cf: &ConfocalParams, lam: f32) -> FlatMorph {
-    let top = *tab.hyp.last().unwrap();
+    let top = tab.hyp_max();
 
     let handle_t = if geo.d1 <= 0.0 || geo.d2 <= 0.0 {
         0.0
@@ -178,8 +178,9 @@ pub fn unified_with_normal(
     let phi = sg2 * PI * q; // tube angle (σ2 mirror closes the circle)
 
     let tm = sg2 * PI * (lu2 / h2); // same angle the main lobe uses at this u2
-    let e_r = vec3(tm.cos(), tm.sin(), 0.0);
-    let e_t = vec3(-tm.sin(), tm.cos(), 0.0);
+    let (sm, cm) = tm.sin_cos();
+    let e_r = vec3(cm, sm, 0.0);
+    let e_t = vec3(-sm, cm, 0.0);
     let e_z = vec3(0.0, 0.0, 1.0);
     let attach_pt = (r_major + r) * e_r; // exact main-lobe boundary point
 
@@ -189,8 +190,10 @@ pub fn unified_with_normal(
     // Center loop through the attach point: circle of radius loop_r around
     // attach_pt + loop_r·e_r, in the (e_r, e_z) plane; ψ = 0 at attach_pt.
     let center = attach_pt + loop_r * e_r;
-    let radial = -psi.cos() * e_r + psi.sin() * e_z; // loop radial at ψ
-    let n = phi.cos() * radial + phi.sin() * e_t;
+    let (s_psi, c_psi) = psi.sin_cos();
+    let (s_phi, c_phi) = phi.sin_cos();
+    let radial = -c_psi * e_r + s_psi * e_z; // loop radial at ψ
+    let n = c_phi * radial + s_phi * e_t;
     let pos = center + loop_r * radial + tube_r * n;
     (pos, n)
 }
@@ -294,7 +297,7 @@ mod tests {
         for q in [0.0f32, 0.5, 1.0] {
             let u1 = g.split + 0.5 * g.d1;
             let u2 = g.attach.0 + q * g.d2;
-            for &(s1, s2) in &super::super::render::sheets() {
+            for &(s1, s2) in &super::super::sheets() {
                 // Main lobe's own boundary point at this u2 and sheet — the
                 // curve the handle should be collapsing onto, not a fixed
                 // universal point.
@@ -319,7 +322,7 @@ mod tests {
         assert!(g.d2 > 0.05, "fixture needs a real attach band");
         for frac in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
             let u2 = g.attach.0 + frac * g.d2;
-            for &(s1, s2) in &super::super::render::sheets() {
+            for &(s1, s2) in &super::super::sheets() {
                 let a = unified_embed(g.split - 1e-4, u2, s1, s2, &g, &m);
                 let b = unified_embed(g.split + 1e-4, u2, s1, s2, &g, &m);
                 assert!(
@@ -365,7 +368,7 @@ mod tests {
             (g.origin.0 + 0.3 * g.split, g.origin.1 + g.u2_extent),
         ] {
             let base = unified_embed(u1, u2, 1, 1, &g, &m);
-            for &(s1, s2) in &super::super::render::sheets() {
+            for &(s1, s2) in &super::super::sheets() {
                 // Seam points only: mirrored coordinates coincide there.
                 let p = unified_embed(u1, u2, s1, s2, &g, &m);
                 let same_u1_seam = (u1 - g.origin.0).abs() < 1e-6;

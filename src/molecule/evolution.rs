@@ -33,13 +33,12 @@ pub fn flat_rects(table: &Table, cf: &ConfocalParams, lc: f32) -> Vec<(f32, f32,
     let a = cf.a;
     let b = cf.b;
     let lam1_lo = table.ell[0];
-    let lam1_hi = if lc < b {
-        lc
-    } else {
-        *table.ell.last().unwrap()
-    };
+    let lam1_hi = if lc < b { lc } else { table.ell_max() };
     let lam2_lo = if lc > b { lc } else { table.hyp[0] };
-    let lam2_hi = *table.hyp.last().unwrap();
+    let lam2_hi = table.hyp_max();
+    if lam1_hi <= lam1_lo || lam2_hi <= lam2_lo {
+        return Vec::new();
+    }
 
     let u1 = ULength::new(lam1_lo, lam1_hi, a, b, lc, RootSide::Hi, 512);
     let u2 = ULength::new(
@@ -76,7 +75,10 @@ pub fn flat_rects(table: &Table, cf: &ConfocalParams, lc: f32) -> Vec<(f32, f32,
 
 /// Sample the evolution of the phase manifold across the sweep (doc §8).
 pub fn evolution(table: &Table, cf: &ConfocalParams, n: usize) -> Vec<FiberFrame> {
-    let top = *table.hyp.last().unwrap();
+    if n < 2 {
+        return Vec::new();
+    }
+    let top = table.hyp_max();
     let crit: Vec<f32> = critical_values(table, cf, 1e-6);
     let mut frames = Vec::new();
     for k in 0..n {
@@ -85,7 +87,7 @@ pub fn evolution(table: &Table, cf: &ConfocalParams, n: usize) -> Vec<FiberFrame
         if t.empty {
             continue;
         }
-        let mut genus = t.genus.clone();
+        let mut genus = t.genus;
         genus.sort_unstable();
         let is_critical = crit.iter().any(|&c| (lc - c).abs() < top / n as f32);
         frames.push(FiberFrame {

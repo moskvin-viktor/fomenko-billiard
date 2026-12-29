@@ -27,8 +27,7 @@ pub fn special_layers(domain: &crate::domain::Domain, cf: &ConfocalParams) -> Ve
 /// never steps onto an unreachable layer in a forbidden gap (e.g. the
 /// separatrix gap `(b, λ_hyp)` of a quadrilateral).
 pub fn all_layers(domain: &crate::domain::Domain, cf: &ConfocalParams) -> Vec<f32> {
-    let specials = special_layers(domain, cf);
-    let mut vals = specials.clone();
+    let mut vals = special_layers(domain, cf);
 
     // Uniform regular candidates across the whole caustic axis; keep those that
     // are reachable so forbidden gaps are skipped regardless of the preset's

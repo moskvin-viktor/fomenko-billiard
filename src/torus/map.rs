@@ -33,9 +33,9 @@ impl TorusCache {
 
     fn get<'c>(slot: &'c mut Option<(Oval, Libration)>, oval: &Oval) -> &'c Libration {
         if slot.as_ref().is_none_or(|(o, _)| o != oval) {
-            *slot = Some((*oval, Libration::new(oval, Self::KNOTS)));
+            return &slot.insert((*oval, Libration::new(oval, Self::KNOTS))).1;
         }
-        &slot.as_ref().unwrap().1
+        &slot.as_ref().expect("checked non-None above").1
     }
 
     /// The `λ₁` `Libration` on `oval`, built on first use.
@@ -122,8 +122,18 @@ fn folded_angle(lib: &Libration, u: f32, increasing: bool) -> f32 {
     if increasing {
         f
     } else {
-        2.0 * std::f32::consts::PI - f
+        std::f32::consts::TAU - f
     }
+}
+
+/// Folded `λ₂` angle up to the fold at `a` (`x = 0`), unfolded by `sign(x)`.
+fn lambda2_folded_angle(params: &mut TorusParams, s: &PhaseSample, r: &CaseParams) -> f32 {
+    let tau = if s.x >= 0.0 { 1.0 } else { -1.0 };
+    Oval::lambda2(params.confocal, r.lc, params.beta).map_or(0.0, |o| {
+        let l2 = params.cache.l2(&o);
+        let u2 = l2.w_full - tau * l2.tail(r.lam2);
+        folded_angle(l2, u2, tau * r.d2 > 0.0)
+    })
 }
 
 /// Case A — elliptic caustic on a full ellipse (no hyperbola walls): `β = None`.
@@ -138,7 +148,7 @@ fn elliptic_full_ellipse(
     let th1 = Oval::lambda1(cf, r.lc, params.lam_wall)
         .map_or(0.0, |o| simple_angle(params.cache, &o, r.lam1, r.d1 > 0.0));
 
-    let th2 = nu_angle(s.x, s.y, r.lam1, cf).rem_euclid(2.0 * std::f32::consts::PI);
+    let th2 = nu_angle(s.x, s.y, r.lam1, cf).rem_euclid(std::f32::consts::TAU);
     let idx = if s.x * s.vy - s.y * s.vx > 0.0 { 0 } else { 1 };
     (th1, th2, idx)
 }
@@ -153,14 +163,7 @@ fn elliptic_confocal_square(
     let cf = params.confocal;
     let th1 = Oval::lambda1(cf, r.lc, params.lam_wall)
         .map_or(0.0, |o| simple_angle(params.cache, &o, r.lam1, r.d1 > 0.0));
-
-    // λ₂: wall β → fold at a (x = 0), unfolded by sign(x).
-    let tau = if s.x >= 0.0 { 1.0 } else { -1.0 };
-    let th2 = Oval::lambda2(cf, r.lc, params.beta).map_or(0.0, |o| {
-        let l2 = params.cache.l2(&o);
-        let u2 = l2.w_full - tau * l2.tail(r.lam2);
-        folded_angle(l2, u2, tau * r.d2 > 0.0)
-    });
+    let th2 = lambda2_folded_angle(params, s, r);
     let idx = if s.y >= 0.0 { 0 } else { 1 };
     (th1, th2, idx)
 }
@@ -178,14 +181,8 @@ fn elliptic_confocal_square(
 fn hyperbolic(params: &mut TorusParams, s: &PhaseSample, r: &CaseParams) -> (f32, f32, u32) {
     let cf = params.confocal;
 
-    // λ₂ → fold at a: θ₁.  Its lower end (caustic, or the wall β when the
-    // caustic lies outside the table) is decided by `Oval::lambda2`.
-    let tau = if s.x >= 0.0 { 1.0 } else { -1.0 };
-    let th1 = Oval::lambda2(cf, r.lc, params.beta).map_or(0.0, |o| {
-        let h2 = params.cache.l2(&o);
-        let u2 = h2.w_full - tau * h2.tail(r.lam2);
-        folded_angle(h2, u2, tau * r.d2 > 0.0)
-    });
+    // λ₂ → fold at a: θ₁.
+    let th1 = lambda2_folded_angle(params, s, r);
 
     // λ₁: wall → fold at b (focal segment, y = 0) → wall: θ₂.
     let sig = if s.y >= 0.0 { 1.0 } else { -1.0 };

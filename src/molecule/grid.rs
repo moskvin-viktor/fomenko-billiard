@@ -38,12 +38,12 @@ impl Grid {
 /// is exact (no cell straddles the cut).
 pub fn accessible_grid(table: &Table, cf: &ConfocalParams, lc: f32) -> Grid {
     let b = cf.b;
-    let xs = if lc < b && lc > table.ell[0] && lc < *table.ell.last().unwrap() {
+    let xs = if lc < b && lc > table.ell[0] && lc < table.ell_max() {
         insert_sorted(&table.ell, lc)
     } else {
         table.ell.clone()
     };
-    let ys = if lc > b && lc > table.hyp[0] && lc < *table.hyp.last().unwrap() {
+    let ys = if lc > b && lc > table.hyp[0] && lc < table.hyp_max() {
         insert_sorted(&table.hyp, lc)
     } else {
         table.hyp.clone()

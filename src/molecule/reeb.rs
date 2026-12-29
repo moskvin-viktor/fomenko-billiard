@@ -46,9 +46,9 @@ impl Molecule {
     /// The doc's `summary()`: a compact string of vertices and edges.
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
-        let mut vs = self.vertices.clone();
+        let mut vs: Vec<&MoleculeVertex> = self.vertices.iter().collect();
         vs.sort_by(|a, b| a.lc.total_cmp(&b.lc));
-        let mut es = self.edges.clone();
+        let mut es: Vec<&MoleculeEdge> = self.edges.iter().collect();
         es.sort_by(|a, b| a.lo.total_cmp(&b.lo));
         let mut i = 0usize;
         for e in &es {
@@ -81,7 +81,7 @@ impl Molecule {
 /// Build the molecule for a table (doc §7).
 pub fn build_molecule(table: &Table, cf: &ConfocalParams) -> Molecule {
     let crit = critical_values(table, cf, 1e-6);
-    let top = *table.hyp.last().unwrap();
+    let top = table.hyp_max();
     let bounds: Vec<f32> = std::iter::once(0.0)
         .chain(crit.iter().copied())
         .chain(std::iter::once(top))
@@ -95,7 +95,7 @@ pub fn build_molecule(table: &Table, cf: &ConfocalParams) -> Molecule {
         if t.empty {
             continue;
         }
-        let mut genus = t.genus.clone();
+        let mut genus = t.genus;
         genus.sort_unstable();
         edges.push(MoleculeEdge {
             lo,

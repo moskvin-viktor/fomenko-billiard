@@ -56,7 +56,7 @@ const MAX_STRETCH_RATIO: f32 = 100.0;
 /// the actual attach curve, matching the main lobe exactly at the seam), so a
 /// legitimate crossing step is small like any other and the ratio test alone
 /// catches genuine artifacts.
-fn is_seam(a: &FlatPhasePoint, b: &FlatPhasePoint, pa: Vec3, pb: Vec3, _geo: &LevelGeometry) -> bool {
+fn is_seam(a: &FlatPhasePoint, b: &FlatPhasePoint, pa: Vec3, pb: Vec3) -> bool {
     let raw = ((a.u1 - b.u1).powi(2) + (a.u2 - b.u2).powi(2)).sqrt();
     (pa - pb).length() > MAX_STRETCH_RATIO * raw.max(1e-6)
 }
@@ -72,6 +72,17 @@ pub struct FlatPhasePoint {
     pub sheet: (i8, i8),
     /// The connected component (0 for a torus).
     pub component: u32,
+}
+
+impl From<super::map::FlatSample> for FlatPhasePoint {
+    fn from(flat: super::map::FlatSample) -> Self {
+        Self {
+            u1: flat.u1,
+            u2: flat.u2,
+            sheet: flat.sheet,
+            component: flat.component,
+        }
+    }
 }
 
 /// Sample a trajectory densely through the flat chart, mapping every interior
@@ -115,12 +126,7 @@ pub fn sample_flat_trajectory(
                     // surface.
                     return pts;
                 }
-                pts.push(FlatPhasePoint {
-                    u1: flat.u1,
-                    u2: flat.u2,
-                    sheet: flat.sheet,
-                    component: flat.component,
-                });
+                pts.push(FlatPhasePoint::from(flat));
             }
         }
         v = domain.reflect(hit, v, idx);
@@ -152,15 +158,7 @@ pub fn sample_flat_boundary(
         for lp in crate::level::fibre(p, lam, &cf).points() {
             let sample = lp.sample();
             if let Ok(flat) = to_flat(&sample, &cf, level) {
-                out.push((
-                    FlatPhasePoint {
-                        u1: flat.u1,
-                        u2: flat.u2,
-                        sheet: flat.sheet,
-                        component: flat.component,
-                    },
-                    is_caustic,
-                ));
+                out.push((FlatPhasePoint::from(flat), is_caustic));
             }
         }
     };
@@ -179,29 +177,12 @@ pub fn sample_flat_boundary(
             if domain.contains(p) {
                 let g = quad.grad(p);
                 let tan = vec2(-g.y, g.x).normalize();
-                let sample_caustic = PhaseSample::new(p.x, p.y, tan.x, tan.y);
-                if let Ok(flat) = to_flat(&sample_caustic, &cf, level) {
-                    out.push((
-                        FlatPhasePoint {
-                            u1: flat.u1,
-                            u2: flat.u2,
-                            sheet: flat.sheet,
-                            component: flat.component,
-                        },
-                        true,
-                    ));
-                }
-                let sample_caustic = PhaseSample::new(p.x, p.y, -tan.x, -tan.y);
-                if let Ok(flat) = to_flat(&sample_caustic, &cf, level) {
-                    out.push((
-                        FlatPhasePoint {
-                            u1: flat.u1,
-                            u2: flat.u2,
-                            sheet: flat.sheet,
-                            component: flat.component,
-                        },
-                        true,
-                    ));
+                for sign in [1.0f32, -1.0] {
+                    let sample_caustic =
+                        PhaseSample::new(p.x, p.y, sign * tan.x, sign * tan.y);
+                    if let Ok(flat) = to_flat(&sample_caustic, &cf, level) {
+                        out.push((FlatPhasePoint::from(flat), true));
+                    }
                 }
             }
         }
@@ -227,18 +208,24 @@ pub fn draw_flat(
     }
     let light = vec3(0.4, 0.6, 0.7).normalize();
 
-    // Dense shaded point cloud, decimated to a budget for interactivity.
+    // Pre-embed each trajectory once so both the point cloud and trajectory
+    // lines reuse the same 3D positions and projected coordinates.
     const POINT_BUDGET: usize = 18_000;
     let total: usize = trajectories.iter().map(|t| t.len()).sum();
     let step = crate::phase3d::decimation_step(total, POINT_BUDGET);
+
+    let mut embedded: Vec<(Vec3, Vec3, Vec3)> = Vec::new();
     for traj in trajectories {
-        for (pt_idx, pt) in traj.iter().enumerate() {
-            if pt_idx % step != 0 {
-                continue;
-            }
+        embedded.clear();
+        embedded.extend(traj.iter().map(|pt| {
             let (pos, n) = unified_with_normal(pt.u1, pt.u2, pt.sheet.0, pt.sheet.1, geo, morph);
             let s = cam.project(pos, win_w, win_h);
-            if s.z < -0.1 {
+            (pos, n, s)
+        }));
+
+        // Dense shaded point cloud, decimated to a budget for interactivity.
+        for (pt_idx, &(_pos, n, s)) in embedded.iter().enumerate() {
+            if pt_idx % step != 0 || s.z < -0.1 {
                 continue;
             }
             let lambert = (n.dot(light)).max(0.0);
@@ -251,36 +238,20 @@ pub fn draw_flat(
             let b = (90.0 * shade) as u8;
             draw_circle(s.x, s.y, radius, color_u8!(r, g, b, (alpha * 255.0) as u8));
         }
-    }
 
-    // Hue-swept trajectory lines so individual orbits are visible,
-    // mirroring the smooth case's `draw_phase_trajectories`.
-    for traj in trajectories {
-        let n = traj.len();
-        for (i, win) in traj.windows(2).enumerate() {
-            let a = win[0];
-            let b = win[1];
-            let (pa, _na) = unified_with_normal(a.u1, a.u2, a.sheet.0, a.sheet.1, geo, morph);
-            let (pb, _nb) = unified_with_normal(b.u1, b.u2, b.sheet.0, b.sheet.1, geo, morph);
-            if is_seam(&a, &b, pa, pb, geo) {
-                // The straight 3D line would cut through the surface's
-                // interior instead of tracing along it; drop the segment,
-                // not the points (the point cloud above already drew both
-                // ends).
+        // Hue-swept trajectory lines so individual orbits are visible,
+        // mirroring the smooth case's `draw_phase_trajectories`.
+        let n = traj.len().max(1) as f32;
+        for (i, (win_pt, win_emb)) in traj.windows(2).zip(embedded.windows(2)).enumerate() {
+            let (pa, _, sa) = win_emb[0];
+            let (pb, _, sb) = win_emb[1];
+            if sa.z < -0.1 || sb.z < -0.1 || is_seam(&win_pt[0], &win_pt[1], pa, pb) {
                 continue;
             }
-            let sa = cam.project(pa, win_w, win_h);
-            let sb = cam.project(pb, win_w, win_h);
-            if sa.z < -0.1 || sb.z < -0.1 {
-                continue;
-            }
-            let t = i as f32 / n.max(1) as f32;
-            let hue = 30.0 + t * 200.0;
-            let color = crate::render::hsl_to_rgb(hue, 0.85, 0.55);
+            let hue = 30.0 + (i as f32 / n) * 200.0;
+            let mut c = crate::render::hsl_to_rgb(hue, 0.85, 0.55);
             let depth = (-sa.z.min(sb.z)).clamp(0.5, 5.0);
-            let alpha = (0.3 + 0.5 * (1.0 - (depth - 0.5) / 4.5)).clamp(0.1, 0.8);
-            let mut c = color;
-            c.a = alpha;
+            c.a = (0.3 + 0.5 * (1.0 - (depth - 0.5) / 4.5)).clamp(0.1, 0.8);
             draw_line(sa.x, sa.y, sb.x, sb.y, 1.5, c);
         }
     }
@@ -319,7 +290,7 @@ pub fn draw_flat_highlights(
             .collect();
         for (win, pts) in embedded.windows(2).zip(traj.windows(2)) {
             let (pa, pb) = (win[0], win[1]);
-            if is_seam(&pts[0], &pts[1], pa, pb, geo) {
+            if is_seam(&pts[0], &pts[1], pa, pb) {
                 // Seam — see the comment in `draw_flat`.
                 continue;
             }
@@ -361,11 +332,7 @@ pub fn draw_flat_boundary(
             (cam.project(p, win_w, win_h), *is_ca)
         })
         .collect();
-    pts.sort_by(|a, b| {
-        a.0.z
-            .partial_cmp(&b.0.z)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    pts.sort_by(|a, b| a.0.z.total_cmp(&b.0.z));
 
     for (s, is_ca) in &pts {
         if s.z < -0.1 {
@@ -532,7 +499,7 @@ mod tests {
         let (pa, _) = unified_with_normal(a.u1, a.u2, a.sheet.0, a.sheet.1, &geo, &morph);
         let (pb, _) = unified_with_normal(b.u1, b.u2, b.sheet.0, b.sheet.1, &geo, &morph);
         assert!(
-            is_seam(&a, &b, pa, pb, &geo),
+            is_seam(&a, &b, pa, pb),
             "a tiny same-sheet step near the death cap should still flag as a seam"
         );
     }
@@ -552,7 +519,7 @@ mod tests {
         let (pa, _) = unified_with_normal(a.u1, a.u2, a.sheet.0, a.sheet.1, &geo, &morph);
         let (pb, _) = unified_with_normal(b.u1, b.u2, b.sheet.0, b.sheet.1, &geo, &morph);
         assert!(
-            !is_seam(&a, &b, pa, pb, &geo),
+            !is_seam(&a, &b, pa, pb),
             "a tiny same-sheet step mid-band should not flag as a seam"
         );
     }
@@ -581,7 +548,7 @@ mod tests {
         let (pa, _) = unified_with_normal(a.u1, a.u2, a.sheet.0, a.sheet.1, &geo, &morph);
         let (pb, _) = unified_with_normal(b.u1, b.u2, b.sheet.0, b.sheet.1, &geo, &morph);
         assert!(
-            !is_seam(&a, &b, pa, pb, &geo),
+            !is_seam(&a, &b, pa, pb),
             "steep-but-legitimate same-branch motion should not flag as a seam"
         );
     }
@@ -610,7 +577,7 @@ mod tests {
             let (pa, _) = unified_with_normal(a.u1, a.u2, a.sheet.0, a.sheet.1, &geo, &morph);
             let (pb, _) = unified_with_normal(b.u1, b.u2, b.sheet.0, b.sheet.1, &geo, &morph);
             assert!(
-                !is_seam(&a, &b, pa, pb, &geo),
+                !is_seam(&a, &b, pa, pb),
                 "a tiny step across the fixed split at u2={u2} should not flag as a seam"
             );
         }

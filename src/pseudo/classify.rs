@@ -78,43 +78,10 @@ pub fn classify_level(
     }
 
     // Forbidden: λc beyond the outermost hyperbola wall.
-    let hyp_max = *tab.hyp.last().unwrap();
+    let hyp_max = tab.hyp_max();
     if lc >= hyp_max {
         return Level::Forbidden;
     }
-
-    // Near λc = b the cubic P has a (near-)double root and the s-substitution
-    // in `ULength` removes only one of the two coincident roots, so the raw
-    // quadrature degenerates.  On a non-focal table (the only way we get here
-    // with |λc − b| small) every *used* λ-interval stays a positive distance
-    // from b, so build the ULengths at a λc nudged off b — error O(ε) — while
-    // the cut / occupancy logic below keeps the true λc.
-    let lc_u = if (lc - b).abs() < 1e-4 {
-        if lc < b {
-            b - 1e-4
-        } else {
-            b + 1e-4
-        }
-    } else {
-        lc
-    };
-
-    // Build the two ULengths over the full accessible extent.
-    //   elliptic (lc < b): λ₁ ∈ [0, lc] (turning at hi), λ₂ ∈ [hyp[0], hyp_max]
-    //                      (both walls, root above = a).
-    //   hyperbolic (lc > b): λ₁ ∈ [0, ell[ni]] (both walls), λ₂ ∈ [lc, hyp_max]
-    //                      (turning at lo).
-    let (u1, u2) = if lc < b {
-        (
-            ULength::new(0.0, lc_u, a, b, lc_u, RootSide::Hi, 512),
-            ULength::new(tab.hyp[0], hyp_max, a, b, lc_u, RootSide::Hi, 512),
-        )
-    } else {
-        (
-            ULength::new(0.0, *tab.ell.last().unwrap(), a, b, lc_u, RootSide::Hi, 512),
-            ULength::new(lc_u, hyp_max, a, b, lc_u, RootSide::Lo, 512),
-        )
-    };
 
     // Refined grid: insert λc as a cut line so partial cells become full cells.
     //   elliptic → cut in λ₁ (keep λ₁ ≤ lc); hyperbolic → cut in λ₂ (keep λ₂ ≥ lc).
@@ -124,7 +91,7 @@ pub fn classify_level(
     // would create phantom grid cells beyond the table (whose midpoints used
     // to clamp onto boundary cells and read as accessible).
     let (ell_ref, hyp_ref) = if lc < b {
-        let ell = if lc < *tab.ell.last().unwrap() {
+        let ell = if lc < tab.ell_max() {
             insert_sorted(&tab.ell, lc)
         } else {
             tab.ell.clone()
@@ -172,10 +139,44 @@ pub fn classify_level(
     }
 
     // If nothing is accessible, it's forbidden (or a degenerate sliver).
+    // Check before building the 512-knot ULength quadrature tables.
     let any = accessible.iter().any(|row| row.iter().any(|&c| c));
     if !any {
         return Level::Forbidden;
     }
+
+    // Near λc = b the cubic P has a (near-)double root and the s-substitution
+    // in `ULength` removes only one of the two coincident roots, so the raw
+    // quadrature degenerates.  On a non-focal table (the only way we get here
+    // with |λc − b| small) every *used* λ-interval stays a positive distance
+    // from b, so build the ULengths at a λc nudged off b — error O(ε) — while
+    // the cut / occupancy logic above keeps the true λc.
+    let lc_u = if (lc - b).abs() < 1e-4 {
+        if lc < b {
+            b - 1e-4
+        } else {
+            b + 1e-4
+        }
+    } else {
+        lc
+    };
+
+    // Build the two ULengths over the full accessible extent.
+    //   elliptic (lc < b): λ₁ ∈ [0, lc] (turning at hi), λ₂ ∈ [hyp[0], hyp_max]
+    //                      (both walls, root above = a).
+    //   hyperbolic (lc > b): λ₁ ∈ [0, ell[ni]] (both walls), λ₂ ∈ [lc, hyp_max]
+    //                      (turning at lo).
+    let (u1, u2) = if lc < b {
+        (
+            ULength::new(0.0, lc_u, a, b, lc_u, RootSide::Hi, 512),
+            ULength::new(tab.hyp[0], hyp_max, a, b, lc_u, RootSide::Hi, 512),
+        )
+    } else {
+        (
+            ULength::new(0.0, tab.ell_max(), a, b, lc_u, RootSide::Hi, 512),
+            ULength::new(lc_u, hyp_max, a, b, lc_u, RootSide::Lo, 512),
+        )
+    };
 
     // If the accessible cells form a single rectangle (contiguous, no holes,
     // single fold quadrant) → torus.
@@ -266,16 +267,16 @@ fn insert_sorted(v: &[f32], x: f32) -> Vec<f32> {
 /// `(·, b)` elliptically never sees the degeneracy: λc = b is a regular level.
 pub fn table_touches_focal(tab: &Table, cf: &ConfocalParams) -> bool {
     const EPS: f32 = 1e-6;
-    tab.hyp[0] < cf.b + EPS || *tab.ell.last().unwrap() > cf.b - EPS
+    tab.hyp[0] < cf.b + EPS || tab.ell_max() > cf.b - EPS
 }
 
 /// Find the original cell `(oi, oj)` containing the point `(λ₁, λ₂)`, `None`
 /// if the point lies outside the table's grid extent.
 fn containing_cell(tab: &Table, lam1: f32, lam2: f32) -> Option<(usize, usize)> {
     if lam1 < tab.ell[0]
-        || lam1 > *tab.ell.last().unwrap()
+        || lam1 > tab.ell_max()
         || lam2 < tab.hyp[0]
-        || lam2 > *tab.hyp.last().unwrap()
+        || lam2 > tab.hyp_max()
     {
         return None;
     }

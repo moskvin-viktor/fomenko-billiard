@@ -64,25 +64,15 @@ impl Libration {
             let sigma = p_t / ((lt - lo) * (hi - lt) * (r - lt));
             let q = |lam: f32| sigma * (r - lam);
 
-            let mut xs = Vec::with_capacity(knots);
-            let mut gs = Vec::with_capacity(knots);
-            let dphi = (std::f32::consts::PI / 2.0) / (knots - 1) as f32;
-            let mut acc = 0.0;
-            let mut prev_f = 0.0;
-            for i in 0..knots {
-                let phi = dphi * i as f32;
-                let lam = lo + (hi - lo) * phi.sin().powi(2);
-                let f = 2.0 / q(lam).abs().sqrt();
-                if i == 0 {
-                    gs.push(0.0);
-                } else {
-                    acc += 0.5 * (f + prev_f) * dphi;
-                    gs.push(acc);
-                }
-                xs.push(phi);
-                prev_f = f;
-            }
-            let w_full = *gs.last().unwrap();
+            let (xs, gs, w_full) = trapezoid_table(
+                knots,
+                0.0,
+                std::f32::consts::FRAC_PI_2,
+                |phi| {
+                    let lam = lo + (hi - lo) * phi.sin().powi(2);
+                    2.0 / q(lam).abs().sqrt()
+                },
+            );
             debug_assert!(w_full > 0.0, "non-degenerate oval has a positive half-period");
             Self {
                 lo,
@@ -96,26 +86,10 @@ impl Libration {
             // Upper end is a root, lower end is a wall: λ = hi − s².
             let k = argmin_abs(roots, hi);
             let smax = (hi - lo).max(0.0).sqrt();
-            let mut xs = Vec::with_capacity(knots);
-            let mut gs = Vec::with_capacity(knots);
-            let mut prev_f = 0.0;
-            let mut prev_s = 0.0;
-            let mut acc = 0.0;
-            for i in 0..knots {
-                let s = smax * i as f32 / (knots - 1) as f32;
+            let (xs, gs, w_full) = trapezoid_table(knots, 0.0, smax, |s| {
                 let lam = hi - s * s;
-                let f = 2.0 / p_without(lam, roots, k).abs().sqrt();
-                if i == 0 {
-                    gs.push(0.0);
-                } else {
-                    acc += 0.5 * (f + prev_f) * (s - prev_s);
-                    gs.push(acc);
-                }
-                xs.push(s);
-                prev_f = f;
-                prev_s = s;
-            }
-            let w_full = *gs.last().unwrap();
+                2.0 / p_without(lam, roots, k).abs().sqrt()
+            });
             debug_assert!(w_full > 0.0, "non-degenerate oval has a positive half-period");
             Self {
                 lo,
@@ -152,9 +126,40 @@ impl Libration {
         if increasing {
             t
         } else {
-            2.0 * std::f32::consts::PI - t
+            std::f32::consts::TAU - t
         }
     }
+}
+
+/// Tabulate the cumulative trapezoidal integral of `f(x)` on a uniform grid
+/// `x ∈ [x_start, x_end]` with `knots` points. Returns `(xs, gs, total)`.
+pub(crate) fn trapezoid_table(
+    knots: usize,
+    x_start: f32,
+    x_end: f32,
+    f: impl Fn(f32) -> f32,
+) -> (Vec<f32>, Vec<f32>, f32) {
+    let mut xs = Vec::with_capacity(knots);
+    let mut gs = Vec::with_capacity(knots);
+    if knots == 0 {
+        return (xs, gs, 0.0);
+    }
+    let mut acc = 0.0;
+    let mut prev_x = x_start;
+    let mut prev_f = f(x_start);
+    xs.push(x_start);
+    gs.push(0.0);
+    let denom = (knots - 1).max(1) as f32;
+    for k in 1..knots {
+        let x = x_start + (x_end - x_start) * k as f32 / denom;
+        let cur_f = f(x);
+        acc += 0.5 * (cur_f + prev_f) * (x - prev_x);
+        xs.push(x);
+        gs.push(acc);
+        prev_x = x;
+        prev_f = cur_f;
+    }
+    (xs, gs, acc)
 }
 
 /// Index of the root closest to `target` (ties → earliest).
@@ -172,7 +177,7 @@ fn argmin_abs(roots: [f32; 3], target: f32) -> usize {
 /// `xs` is strictly increasing, so `binary_search_by` finds either the exact
 /// knot (`Ok(i)`) or the insertion point (`Err(i)` → `x` lies in `(xs[i-1],
 /// xs[i])`).  Boundary clamping falls out of the same search.
-fn interp(x: f32, xs: &[f32], ys: &[f32]) -> f32 {
+pub(crate) fn interp(x: f32, xs: &[f32], ys: &[f32]) -> f32 {
     if xs.is_empty() {
         return 0.0;
     }

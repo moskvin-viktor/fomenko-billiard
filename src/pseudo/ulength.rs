@@ -93,24 +93,8 @@ impl ULength {
 
         // λ as a function of s.
         let lam_of_s = |s: f32| if flip { r - s * s } else { r + s * s };
-
-        let mut xs = Vec::with_capacity(knots);
-        let mut gs = Vec::with_capacity(knots);
-        let mut acc = 0.0;
-        let mut prev_s = s_start;
-        let mut prev_f = f(lam_of_s(s_start));
-        gs.push(0.0);
-        xs.push(s_start);
-        for k in 1..knots {
-            let s = s_start + (s_end - s_start) * k as f32 / (knots - 1) as f32;
-            let cur_f = f(lam_of_s(s));
-            acc += 0.5 * (cur_f + prev_f) * (s - prev_s);
-            gs.push(acc);
-            xs.push(s);
-            prev_s = s;
-            prev_f = cur_f;
-        }
-        let total = acc;
+        let (xs, gs, total) =
+            crate::torus::quadrature::trapezoid_table(knots, s_start, s_end, |s| f(lam_of_s(s)));
 
         Self {
             lo,
@@ -127,31 +111,13 @@ impl ULength {
     pub fn u(&self, lam: f32) -> f32 {
         let lam = lam.clamp(self.lo, self.hi);
         let s = (self.r - lam).abs().sqrt();
-        let val = interp(s, &self.xs, &self.gs);
+        let val = crate::torus::quadrature::interp(s, &self.xs, &self.gs);
         if self.flip {
             self.total - val
         } else {
             val
         }
     }
-}
-
-/// Linear interpolation of `(xs, ys)` at `x`, clamped to the grid range.
-fn interp(x: f32, xs: &[f32], ys: &[f32]) -> f32 {
-    if xs.is_empty() {
-        return 0.0;
-    }
-    let i = match xs.binary_search_by(|&v| v.total_cmp(&x)) {
-        Ok(i) => i,
-        Err(i) if i == xs.len() => xs.len() - 1,
-        Err(i) => i,
-    };
-    if i == 0 {
-        return ys[0];
-    }
-    let (xa, xb) = (xs[i - 1], xs[i]);
-    let t = ((x - xa) / (xb - xa).max(1e-30)).clamp(0.0, 1.0);
-    ys[i - 1] + t * (ys[i] - ys[i - 1])
 }
 
 // ---------------------------------------------------------------------------
