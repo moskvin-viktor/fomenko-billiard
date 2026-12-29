@@ -142,7 +142,7 @@ pub fn fibre(pos: Vec2, lambda: f32, cf: &ConfocalParams) -> Fibre {
     let ca = b - lambda - y * y;
     let cc = a - lambda - x * x;
     let cb = x * y;
-    let q = (b - lambda) * x * x + (a - lambda) * y * y - (a - lambda) * (b - lambda);
+    let q = crate::geom::q(a, b, lambda, (x, y));
     let scale = ((b - lambda) * x * x).abs() + ((a - lambda) * y * y).abs()
         + ((a - lambda) * (b - lambda)).abs();
     let tol = CAUSTIC_EPS * scale.max(1e-12);

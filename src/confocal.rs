@@ -96,22 +96,16 @@ impl ConfocalStructure {
     /// region slightly inward.  Only valid for exact quadrilaterals and full
     /// ellipses; for other non-quadrilaterals use [`domain::Domain::contains`].
     pub fn contains(&self, p: Vec2, slack: f32) -> bool {
-        let a = self.cf.a;
-        let b = self.cf.b;
-        let lambda_ell = self.lambda_ell;
+        let (a, b) = (self.cf.a, self.cf.b);
         // Ellipse: Q_λ_ell(p) < 0 means inside.
-        let e_val = (b - lambda_ell) * p.x * p.x + (a - lambda_ell) * p.y * p.y
-            - (a - lambda_ell) * (b - lambda_ell);
-        if e_val >= -slack {
+        if crate::geom::q(a, b, self.lambda_ell, (p.x, p.y)) >= -slack {
             return false;
         }
         // Full ellipse: no hyperbola walls, so the ellipse bound is enough.
         let Some(lambda_hyp) = self.lambda_hyp else {
             return true;
         };
-        let h_val = (b - lambda_hyp) * p.x * p.x + (a - lambda_hyp) * p.y * p.y
-            - (a - lambda_hyp) * (b - lambda_hyp);
-        h_val > slack
+        crate::geom::q(a, b, lambda_hyp, (p.x, p.y)) > slack
     }
 }
 
@@ -217,19 +211,12 @@ pub fn caustic_starts(
     } else {
         0.06
     };
-    let mut inside: Vec<bool> = Vec::with_capacity(n_samples);
-    for &p in &pts {
-        let in_domain = if let Some(t) = &table {
-            t.contains(p.x, p.y, &structure.cf)
-        } else if structure.is_quadrilateral || structure.is_full_ellipse {
-            structure.contains(p, detect_slack)
-        } else {
-            dom.contains(p)
-        };
-        inside.push(in_domain);
-    }
+    let inside: Vec<bool> = pts
+        .iter()
+        .map(|&p| is_inside(structure, table.as_ref(), dom, p, detect_slack))
+        .collect();
     let n = pts.len();
-    if !inside.iter().any(|&x| x) {
+    let Some(first_in) = inside.iter().position(|&x| x) else {
         // The caustic curve for `lam` never enters the table at all. For a
         // table this can be a perfectly regular level: whenever `lam` lies
         // beyond the table's own wall extent on this side (e.g. α₂ < λc < b
@@ -243,15 +230,15 @@ pub fn caustic_starts(
             return table_wall_fallback_starts(t, structure, dom, lam, sampling, per_component);
         }
         return vec![];
-    }
+    };
 
     // Find a boundary transition (inside → outside) to start a run.  When the
     // caustic is fully contained (a closed curve entirely inside the domain,
     // e.g. a small elliptic caustic in the full ellipse), there is no such
-    // transition; fall back to any inside point so the run still starts.
+    // transition; fall back to `first_in` so the run still starts.
     let start = (0..n)
         .find(|&i| inside[i] && !inside[(i + n - 1) % n])
-        .unwrap_or_else(|| (0..n).find(|&i| inside[i]).unwrap());
+        .unwrap_or(first_in);
 
     let mut starts = Vec::new();
     let mut i = start;
@@ -277,7 +264,9 @@ pub fn caustic_starts(
                 // Ignore degenerate slivers (samples flickering on the boundary).
                 if run_len >= 8 {
                     let mid = (run_start + run_len / 2) % n;
-                    if let Some((p, vel)) = snap_velocity(&quad, pts[mid], structure, dom) {
+                    if let Some((p, vel)) =
+                        snap_velocity(&quad, pts[mid], structure, table.as_ref(), dom)
+                    {
                         starts.push((p, vel));
                     }
                 }
@@ -293,7 +282,9 @@ pub fn caustic_starts(
                             + margin
                             + (usable as f32 * k as f32 / count as f32) as usize)
                             % n;
-                        if let Some((p, vel)) = snap_velocity(&quad, pts[idx], structure, dom) {
+                        if let Some((p, vel)) =
+                            snap_velocity(&quad, pts[idx], structure, table.as_ref(), dom)
+                        {
                             // Add BOTH directions of motion.
                             starts.push((p, vel));
                             starts.push((p, -vel));
@@ -351,13 +342,9 @@ pub fn critical_caustic_starts(
                     let arc = crate::domain::sample_wall_arc(curve, *a, *b, n.max(16));
                     // Drop the arc endpoints (boundary corners), where the
                     // analytic membership is fragile and the slide degenerates.
-                    let inner: Vec<Vec2> = arc
-                        .iter()
-                        .enumerate()
-                        .filter(|&(i, _)| i != 0 && i != arc.len() - 1)
-                        .map(|(_, p)| *p)
-                        .collect();
-                    pts.extend(inner);
+                    if arc.len() > 2 {
+                        pts.extend_from_slice(&arc[1..arc.len() - 1]);
+                    }
                 }
             }
         }
@@ -417,15 +404,28 @@ pub fn critical_caustic_starts(
     Some(pts)
 }
 
-/// Inside test for a critical-layer sample point.  The sample lies on the
-/// degenerate caustic; we require it to be genuinely inside the domain (no
-/// slack), so the ball can slide along the border.
-fn inside_critical(structure: &ConfocalStructure, dom: &domain::Domain, p: Vec2) -> bool {
-    if structure.is_quadrilateral || structure.is_full_ellipse {
-        structure.contains(p, 0.0)
+/// Unified inside-membership check: uses analytic `Table::contains` when
+/// available, analytic `ConfocalStructure::contains` for quadrilaterals / full
+/// ellipses, and ray-cast `Domain::contains` otherwise.
+fn is_inside(
+    structure: &ConfocalStructure,
+    table: Option<&crate::table::Table>,
+    dom: &domain::Domain,
+    p: Vec2,
+    slack: f32,
+) -> bool {
+    if let Some(t) = table {
+        t.contains(p.x, p.y, &structure.cf)
+    } else if structure.is_quadrilateral || structure.is_full_ellipse {
+        structure.contains(p, slack)
     } else {
         dom.contains(p)
     }
+}
+
+/// Inside test for a critical-layer sample point (no slack).
+fn inside_critical(structure: &ConfocalStructure, dom: &domain::Domain, p: Vec2) -> bool {
+    is_inside(structure, None, dom, p, 0.0)
 }
 
 /// Whether a caustic level `lam` is reachable: it has at least one trajectory
@@ -448,6 +448,7 @@ fn snap_velocity(
     quad: &quadratic::ConfocalQuadric,
     p: Vec2,
     structure: &ConfocalStructure,
+    table: Option<&crate::table::Table>,
     dom: &domain::Domain,
 ) -> Option<(Vec2, Vec2)> {
     // Snap onto the caustic curve along the gradient so the tangent velocity is
@@ -467,14 +468,7 @@ fn snap_velocity(
     }
     // The snapped point must be genuinely inside (no slack): the projection can
     // push a sample onto the boundary.
-    let genuinely_inside = if let Some(t) = &crate::table::Table::from_domain(dom, &structure.cf) {
-        t.contains(q.x, q.y, &structure.cf)
-    } else if structure.is_quadrilateral || structure.is_full_ellipse {
-        structure.contains(q, 0.0)
-    } else {
-        dom.contains(q)
-    };
-    if !genuinely_inside {
+    if !is_inside(structure, table, dom, q, 0.0) {
         return None;
     }
     let vel = quadratic::ConfocalQuadric::velocity_from_caustic(
@@ -492,12 +486,9 @@ fn snap_velocity(
 /// The wall that actually bounds the accessible region is the table's own
 /// outermost ellipse wall (`lam < b`) or innermost hyperbola wall (`lam >=
 /// b`) — a *real* domain arc, constant-λ along its whole length. Sample
-/// points on it (filtering the full boundary sample to that one λ value), and
-/// for each solve for the velocity directions that give the true `lam` via
-/// [`crate::level::fibre`], keeping only the ones that
-/// point back into the table (a wall point has both inward and outward
-/// solutions; unlike the on-caustic case, this velocity is a genuine
-/// reflection, not a tangent).
+/// points directly along the matching wall arc(s), and for each solve for the
+/// velocity directions that give the true `lam` via [`crate::level::fibre`],
+/// keeping only the ones that point back into the table.
 fn table_wall_fallback_starts(
     t: &crate::table::Table,
     structure: &ConfocalStructure,
@@ -507,33 +498,30 @@ fn table_wall_fallback_starts(
     per_component: usize,
 ) -> Vec<(Vec2, Vec2)> {
     let cf = structure.cf;
-    let wall_lam = if lam < cf.b {
-        *t.ell.last().unwrap()
-    } else {
-        t.hyp[0]
-    };
-
-    // The whole boundary is a handful of constant-λ arcs; keep the samples
-    // that landed on this one.
-    let wall_pts: Vec<Vec2> = dom
-        .sample_boundary(2000)
-        .into_iter()
-        .filter(|&p| {
-            let (l1, l2) = crate::torus::confocal(p.x, p.y, &cf);
-            let lam_here = if lam < cf.b { l1 } else { l2 };
-            (lam_here - wall_lam).abs() < 1e-3
-        })
-        .collect();
-    if wall_pts.is_empty() {
-        return vec![];
-    }
+    let wall_lam = if lam < cf.b { t.ell_max() } else { t.hyp[0] };
 
     let want = match sampling {
         CausticSampling::Sparse => 1,
         CausticSampling::Dense => per_component.max(1),
     };
-    let step = (wall_pts.len() / want).max(1);
+    let n_arc = (want * 4).max(16);
 
+    let mut wall_pts = Vec::new();
+    for seg in &dom.segments {
+        if let domain::Segment::Quad { curve, a, b } = seg {
+            if (curve.lambda - wall_lam).abs() < 1e-3 {
+                let arc = domain::sample_wall_arc(curve, *a, *b, n_arc);
+                if arc.len() > 2 {
+                    wall_pts.extend_from_slice(&arc[1..arc.len() - 1]);
+                }
+            }
+        }
+    }
+    if wall_pts.is_empty() {
+        return vec![];
+    }
+
+    let step = (wall_pts.len() / want).max(1);
     let mut starts = Vec::new();
     for (i, &p) in wall_pts.iter().enumerate() {
         if i % step != 0 {

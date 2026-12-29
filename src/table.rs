@@ -40,26 +40,6 @@ impl Quadrant {
     pub fn all() -> [Quadrant; 4] {
         [Quadrant::PP, Quadrant::PN, Quadrant::NP, Quadrant::NN]
     }
-
-    /// Flip the x sign.
-    pub fn flip_x(self) -> Self {
-        match self {
-            Quadrant::PP => Quadrant::NP,
-            Quadrant::PN => Quadrant::NN,
-            Quadrant::NP => Quadrant::PP,
-            Quadrant::NN => Quadrant::PN,
-        }
-    }
-
-    /// Flip the y sign.
-    pub fn flip_y(self) -> Self {
-        match self {
-            Quadrant::PP => Quadrant::PN,
-            Quadrant::PN => Quadrant::PP,
-            Quadrant::NP => Quadrant::NN,
-            Quadrant::NN => Quadrant::NP,
-        }
-    }
 }
 
 /// A confocal table in the (λ₁, λ₂) chart, expressed as a union of axis-aligned
@@ -227,13 +207,23 @@ impl Table {
 
 /// Index of the cell containing `x` in a sorted (increasing) `lines` array
 /// of length n+1 (cells 0..n).  Clamped to the valid range.
-fn grid_index(lines: &[f32], x: f32) -> usize {
+pub(crate) fn grid_index(lines: &[f32], x: f32) -> usize {
     let n = lines.len() - 1;
     let idx = lines.partition_point(|&v| v <= x + 1e-9).saturating_sub(1);
     idx.min(n.saturating_sub(1))
 }
 
 impl Table {
+    /// Outermost ellipse-λ boundary (`ell.last()`).
+    pub fn ell_max(&self) -> f32 {
+        *self.ell.last().expect("table ell grid is non-empty")
+    }
+
+    /// Outermost hyperbola-λ boundary (`hyp.last()`).
+    pub fn hyp_max(&self) -> f32 {
+        *self.hyp.last().expect("table hyp grid is non-empty")
+    }
+
     /// Build the standard L table (doc §2): `([0, α₁] × [β₁, β₃]) ∪
     /// ([0, α₂] × [β₁, β₂])`, in the first quadrant (all `Quadrant::PP`).
     pub fn standard_l(alpha1: f32, alpha2: f32, beta1: f32, beta2: f32, beta3: f32) -> Self {

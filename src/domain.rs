@@ -17,6 +17,13 @@ pub enum Segment {
 }
 
 impl Segment {
+    /// Endpoint `b` of this segment (the corner shared with the next segment).
+    pub fn end(&self) -> Vec2 {
+        match self {
+            Segment::Line { b, .. } | Segment::Quad { b, .. } => *b,
+        }
+    }
+
     pub fn inward_normal(&self, p: Vec2) -> Vec2 {
         match self {
             Segment::Line { a, b } => {
@@ -29,9 +36,8 @@ impl Segment {
 
     pub fn reflect(&self, p: Vec2, dir: Vec2) -> Vec2 {
         match self {
-            Segment::Line { a, b } => {
-                let d = *b - *a;
-                let n = vec2(-d.y, d.x).normalize();
+            Segment::Line { .. } => {
+                let n = self.inward_normal(p);
                 dir - 2.0 * dir.dot(n) * n
             }
             Segment::Quad { curve, .. } => curve.reflect(p, dir),
@@ -122,6 +128,13 @@ fn unwrap_near(theta: f32, reference: f32) -> f32 {
     t
 }
 
+/// Conic parameter angle `θ` on an ellipse `x = √(a−λ) cos θ, y = √(b−λ) sin θ`.
+fn ellipse_angle(curve: &ConfocalQuadric, p: Vec2) -> f32 {
+    let ca = (curve.a_param - curve.lambda).max(1e-30).sqrt();
+    let cb = (curve.b_param - curve.lambda).max(1e-30).sqrt();
+    (p.y / cb).atan2(p.x / ca)
+}
+
 /// Whether `hit` lies on the quadric arc from `a` to `b`, insensitive to the
 /// polar angle from the origin.
 ///
@@ -138,21 +151,9 @@ pub(crate) fn on_arc(hit: Vec2, a: Vec2, b: Vec2, curve: &ConfocalQuadric) -> bo
         // Same branch, then y monotone along the branch.
         return curve.branch_sign(hit) == curve.branch_sign(a) && between(hit.y, a.y, b.y);
     }
-    // Ellipse: conic angle θ.  `x = √(a−λ) cos θ, y = √(b−λ) sin θ`.  θ is
-    // monotonic along any arc under half a turn, so a plain range test is
-    // exact — but `atan2` only returns `(-π, π]`, so an arc crossing that
-    // branch cut (e.g. a quadrant-III arc of a full ellipse) needs `b`/`hit`
-    // unwrapped onto `a`'s branch first (`unwrap_near`) before comparing.
-    // (The polar angle from the origin is NOT an affine function of θ, which
-    // is why the old origin-angle test misread in-quadrant arcs.)
-    let theta = |p: Vec2| {
-        let ca = (curve.a_param - curve.lambda).max(1e-30).sqrt();
-        let cb = (curve.b_param - curve.lambda).max(1e-30).sqrt();
-        (p.y / cb).atan2(p.x / ca)
-    };
-    let ta = theta(a);
-    let tb = unwrap_near(theta(b), ta);
-    let th = unwrap_near(theta(hit), ta);
+    let ta = ellipse_angle(curve, a);
+    let tb = unwrap_near(ellipse_angle(curve, b), ta);
+    let th = unwrap_near(ellipse_angle(curve, hit), ta);
     between(th, ta, tb)
 }
 
@@ -167,14 +168,9 @@ fn arc_frac(hit: Vec2, a: Vec2, b: Vec2, curve: &ConfocalQuadric) -> f32 {
         }
     } else {
         // Ellipse: monotone in conic angle θ.
-        let theta = |p: Vec2| {
-            let ca = (curve.a_param - curve.lambda).max(1e-30).sqrt();
-            let cb = (curve.b_param - curve.lambda).max(1e-30).sqrt();
-            (p.y / cb).atan2(p.x / ca)
-        };
-        let ta = theta(a);
-        let tb = unwrap_near(theta(b), ta);
-        let th = unwrap_near(theta(hit), ta);
+        let ta = ellipse_angle(curve, a);
+        let tb = unwrap_near(ellipse_angle(curve, b), ta);
+        let th = unwrap_near(ellipse_angle(curve, hit), ta);
         if (ta - tb).abs() < 1e-9 {
             0.5
         } else {
@@ -202,13 +198,7 @@ impl Domain {
     /// would silently drop the corner between the last and first segment —
     /// see the same fix in `reflect`.)
     pub fn corners(&self) -> Vec<Vec2> {
-        self.segments
-            .iter()
-            .map(|seg| match seg {
-                Segment::Line { b, .. } => *b,
-                Segment::Quad { b, .. } => *b,
-            })
-            .collect()
+        self.segments.iter().map(Segment::end).collect()
     }
 
     pub fn contains(&self, point: Vec2) -> bool {
@@ -255,34 +245,22 @@ impl Domain {
         // let a ball hitting a square's corner reflect off only one wall and
         // exit through the other (e.g. `square()`'s (-1,-1), or
         // `lshape_poly()`'s (0,0)).
+        //
+        // Tight on purpose: a genuine corner-aimed shot lands within ~1e-7 of
+        // the vertex (float roundoff only), while a generic near-miss lands
+        // within 1e-5–1e-4. Check distance first so normal bounces do zero
+        // allocations and skip normal/angle computation entirely.
+        const CORNER_EPS: f32 = 1e-6;
         let n = self.segments.len();
-        let corners: Vec<(Vec2, f32)> = (0..n)
-            .map(|i| {
-                let seg0 = &self.segments[i];
+        for i in 0..n {
+            let seg0 = &self.segments[i];
+            let corner = seg0.end();
+            if p.distance_squared(corner) < CORNER_EPS * CORNER_EPS {
                 let seg1 = &self.segments[(i + 1) % n];
-                let corner = match seg0 {
-                    Segment::Line { b, .. } => *b,
-                    Segment::Quad { b, .. } => *b,
-                };
                 let n1 = seg0.inward_normal(corner);
                 let n2 = seg1.inward_normal(corner);
                 let angle = n1.angle_between(n2).abs();
-                (corner, angle)
-            })
-            .collect();
-
-        // Tight on purpose: a genuine corner-aimed shot lands within ~1e-7 of
-        // the vertex (float roundoff only), but a generic trajectory that
-        // merely *passes near* a corner during an otherwise unrelated bounce
-        // can land within 1e-5–1e-4 of it too. `1e-4` used to treat that near
-        // miss as an exact hit and wrongly retro-reflect (`-dir`) instead of
-        // mirroring off the wall it actually struck, corrupting long traces
-        // at generic angles. `1e-6` sits comfortably above the genuine hit's
-        // float error and below the smallest observed near-miss.
-        let eps = 1e-6;
-        for (corner, angle) in &corners {
-            if p.distance(*corner) < eps {
-                return (*angle - std::f32::consts::PI / 2.0).abs() < 0.1;
+                return (angle - std::f32::consts::FRAC_PI_2).abs() < 0.1;
             }
         }
         false
@@ -333,9 +311,7 @@ impl Domain {
                     pts.push(*b);
                 }
                 Segment::Quad { curve, a, b } => {
-                    sample_quadric_arc(curve, *a, *b, n)
-                        .into_iter()
-                        .for_each(|p| pts.push(p));
+                    pts.extend(sample_wall_arc(curve, *a, *b, n));
                 }
             }
         }
@@ -343,22 +319,14 @@ impl Domain {
     }
 }
 
-/// Sample points along a confocal-quadric arc from `a` to `b`, parameterized
-/// by the **conic parameter** rather than the polar angle from the origin.
+/// Sample a confocal-quadric wall arc (`curve` between endpoints `a` and `b`)
+/// into `n` steps (inclusive of both ends), parameterized by the **conic
+/// parameter** rather than the polar angle from the origin.
 ///
-/// For an ellipse the conic angle `θ` (with `x = √(a−λ) cos θ`, `y = √(b−λ) sin
-/// θ`) is monotonic along a single-quadrant arc; for a hyperbola the branch's
-/// `y` is monotonic and `x` follows the branch.  This renders the arc exactly
-/// where `intersect`/`on_arc` put it, instead of casting origin-rays (which hit
-/// the wrong hyperbola branch or fill the ellipse interior).
-/// Sample a confocal-quadric wall arc of the domain (`curve` between endpoints
-/// `a` and `b`) into `n` points (inclusive of both ends).  Public so critical-
-/// layer tools can slide a trajectory exactly along a boundary wall.
+/// For an ellipse the conic angle `θ` (`x = √(a−λ) cos θ, y = √(b−λ) sin θ`) is
+/// monotonic along a single-quadrant arc; for a hyperbola the branch's `y` is
+/// monotonic and `x` follows the branch.
 pub fn sample_wall_arc(curve: &ConfocalQuadric, a: Vec2, b: Vec2, n: usize) -> Vec<Vec2> {
-    sample_quadric_arc(curve, a, b, n)
-}
-
-fn sample_quadric_arc(curve: &ConfocalQuadric, a: Vec2, b: Vec2, n: usize) -> Vec<Vec2> {
     let lam = curve.lambda;
     let ca = (curve.a_param - lam).max(1e-30);
     if curve.is_hyperbola() {
@@ -379,15 +347,15 @@ fn sample_quadric_arc(curve: &ConfocalQuadric, a: Vec2, b: Vec2, n: usize) -> Ve
     } else {
         // Ellipse: conic angle θ.
         let cb = (curve.b_param - lam).max(1e-30);
-        let theta = |p: Vec2| (p.y / cb.sqrt()).atan2(p.x / ca.sqrt());
-        let t0 = theta(a);
-        let t1 = unwrap_near(theta(b), t0);
+        let t0 = ellipse_angle(curve, a);
+        let t1 = unwrap_near(ellipse_angle(curve, b), t0);
         let steps = n.max(3);
         let mut pts = Vec::with_capacity(steps + 1);
+        let (ra, rb) = (ca.sqrt(), cb.sqrt());
         for i in 0..=steps {
             let f = i as f32 / steps as f32;
             let th = t0 + (t1 - t0) * f;
-            pts.push(vec2(ca.sqrt() * th.cos(), cb.sqrt() * th.sin()));
+            pts.push(vec2(ra * th.cos(), rb * th.sin()));
         }
         pts
     }
@@ -443,130 +411,6 @@ pub fn confocal_ellipse(cf: ConfocalParams, lambda_ell: f32) -> Domain {
     ])
 }
 
-/// L-shape built from confocal quadrics with a re-entrant 270° corner.
-///
-/// The shape is bounded by 6 confocal arcs in CCW order:
-///   1. **Top** — outer ellipse from right-hyperbola to left-upper hyperbola
-///   2. **Left-upper** — left-upper hyperbola from outer ellipse to step ellipse
-///   3. **Step** — step ellipse from left-upper hyperbola to left-lower hyperbola
-///   4. **Left-lower** — left-lower hyperbola from step ellipse to outer ellipse
-///   5. **Bottom** — outer ellipse from left-lower hyperbola to right hyperbola
-///   6. **Right** — right hyperbola from outer ellipse back to top
-///
-/// The notch (step) on the left side is controlled by `lambda_ell_step`
-/// (an ellipse smaller than the outer one) and the two left-side hyperbolas,
-/// creating a 270° re-entrant corner at the junction of arcs 3 and 4.
-pub fn confocal_lshape(
-    cf: ConfocalParams,
-    lambda_ell_outer: f32,
-    lambda_hyp_right: f32,
-    lambda_hyp_left_upper: f32,
-    lambda_hyp_left_lower: f32,
-    lambda_ell_step: f32,
-) -> Domain {
-    let a = cf.a;
-    let b = cf.b;
-    let hyp_left_upper = lambda_hyp_left_upper.max(lambda_hyp_left_lower);
-    let hyp_left_lower = if lambda_hyp_left_upper == lambda_hyp_left_lower {
-        lambda_hyp_left_upper
-    } else {
-        lambda_hyp_left_lower
-    };
-    use crate::quadratic::ConfocalQuadric;
-
-    // --- quadrics -----------------------------------------------------------
-    let ell_outer = ConfocalQuadric {
-        a_param: a,
-        b_param: b,
-        lambda: lambda_ell_outer,
-    };
-    let hyp_right = ConfocalQuadric {
-        a_param: a,
-        b_param: b,
-        lambda: lambda_hyp_right,
-    };
-    let hyp_left_upper_q = ConfocalQuadric {
-        a_param: a,
-        b_param: b,
-        lambda: hyp_left_upper,
-    };
-    let hyp_left_lower_q = ConfocalQuadric {
-        a_param: a,
-        b_param: b,
-        lambda: hyp_left_lower,
-    };
-    let ell_step = ConfocalQuadric {
-        a_param: a,
-        b_param: b,
-        lambda: lambda_ell_step,
-    };
-
-    // --- intersection points ------------------------------------------------
-    // intersections returns [tr, br, bl, tl] where each is (±x, ±y).
-    let [tr_or, br_or, _bl_or, _tl_or] = ConfocalQuadric::intersections(&ell_outer, &hyp_right)
-        .expect("outer ellipse and right hyperbola must intersect");
-
-    let [_tr_olu, _br_olu, _bl_olu, tl_olu] =
-        ConfocalQuadric::intersections(&ell_outer, &hyp_left_upper_q)
-            .expect("outer ellipse and left-upper hyperbola must intersect");
-
-    let [_tr_slu, _br_slu, _bl_slu, tl_slu] =
-        ConfocalQuadric::intersections(&ell_step, &hyp_left_upper_q)
-            .expect("step ellipse and left-upper hyperbola must intersect");
-
-    let [_tr_sll, _br_sll, bl_sll, _tl_sll] =
-        ConfocalQuadric::intersections(&ell_step, &hyp_left_lower_q)
-            .expect("step ellipse and left-lower hyperbola must intersect");
-
-    let [_tr_oll, _br_oll, bl_oll, _tl_oll] =
-        ConfocalQuadric::intersections(&ell_outer, &hyp_left_lower_q)
-            .expect("outer ellipse and left-lower hyperbola must intersect");
-
-    // --- 6 arcs in CCW order ------------------------------------------------
-    Domain::new(vec![
-        // 1. Top: outer ellipse, right-hyp → left-upper-hyp
-        Segment::Quad {
-            curve: ell_outer,
-            a: tr_or,
-            b: tl_olu,
-        },
-        // 2. Left-upper: left-upper hyperbola, outer-ellipse → step-ellipse
-        Segment::Quad {
-            curve: hyp_left_upper_q,
-            a: tl_olu,
-            b: tl_slu,
-        },
-        // 3. Step: step ellipse, left-upper-hyp → left-lower-hyp.
-        //    Goes CCW from upper-left (tl_slu) to lower-left (bl_sll)
-        //    through the left side of the step ellipse.
-        Segment::Quad {
-            curve: ell_step,
-            a: tl_slu,
-            b: bl_sll,
-        },
-        // 4. Left-lower: left-lower hyperbola, step-ellipse → outer-ellipse.
-        //    Goes from the step-ellipse intersection (bl_sll) down to
-        //    the outer-ellipse intersection (bl_oll), along the hyperbola.
-        Segment::Quad {
-            curve: hyp_left_lower_q,
-            a: bl_sll,
-            b: bl_oll,
-        },
-        // 5. Bottom: outer ellipse, left-lower-hyp → right-hyp
-        Segment::Quad {
-            curve: ell_outer,
-            a: bl_oll,
-            b: br_or,
-        },
-        // 6. Right: right hyperbola, outer-ellipse back to top
-        Segment::Quad {
-            curve: hyp_right,
-            a: br_or,
-            b: tr_or,
-        },
-    ])
-}
-
 /// Standard L-shape from the pseudo-integrable doc (§2): the region
 /// `([0, α₁] × [β₁, β₃]) ∪ ([0, α₂] × [β₁, β₂])` in the (λ₁, λ₂) chart, with
 /// `0 < α₁ < α₂ < b < β₁ < β₂ < β₃ < a`.
@@ -592,7 +436,6 @@ pub fn confocal_lshape_standard(
 ) -> Domain {
     let a = cf.a;
     let b = cf.b;
-    use crate::quadratic::ConfocalQuadric;
 
     let q = |lam| ConfocalQuadric {
         a_param: a,

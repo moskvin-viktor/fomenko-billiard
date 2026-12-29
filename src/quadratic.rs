@@ -12,6 +12,7 @@ use macroquad::prelude::*;
 /// At λ = b we get the degenerate union of:
 ///   - the segment [−c, +c] on the x-axis ("degenerate ellipse"), and
 ///   - the two horizontal rays (−∞, −c] ∪ [+c, ∞) ("degenerate hyperbola").
+///
 /// At λ = a we get the vertical segment x = 0, −√b ≤ y ≤ √b.
 #[derive(Clone, Copy, Debug)]
 pub struct ConfocalQuadric {
@@ -21,14 +22,7 @@ pub struct ConfocalQuadric {
 }
 
 impl ConfocalQuadric {
-    /// Semi-focal distance c = √(a − b).
-    #[allow(dead_code)]
-    pub fn c(&self) -> f32 {
-        (self.a_param - self.b_param).sqrt()
-    }
-
     /// Evaluate Q(x, y).  The interior (inside the billiard) is Q(p) < 0.
-    #[allow(dead_code)]
     pub fn eval(&self, p: Vec2) -> f32 {
         crate::geom::q(self.a_param, self.b_param, self.lambda, (p.x, p.y))
     }
@@ -70,11 +64,6 @@ impl ConfocalQuadric {
         crate::geom::intersect_roots(self.a_param, self.b_param, self.lambda, (p.x, p.y), (dir.x, dir.y))
     }
 
-    /// Centre of the quadric (∇Q = 0).
-    pub fn centre(&self) -> Vec2 {
-        vec2(0.0, 0.0)
-    }
-
     /// Whether this quadric is a hyperbola (`b < λ < a`), which has two
     /// branches (x > 0 and x < 0).  Ellipses (`λ < b`) are single-branched.
     pub fn is_hyperbola(&self) -> bool {
@@ -106,7 +95,6 @@ impl ConfocalQuadric {
     }
 
     /// Sample points on this quadric by casting rays from the origin.
-    #[allow(dead_code)]
     pub fn sample_boundary(&self, n: usize) -> Vec<Vec2> {
         (0..n)
             .filter_map(|i| {

@@ -160,7 +160,7 @@ impl Flight {
 }
 
 /// Real roots of `a x² + b x + c` (stable form; linear when `a ≈ 0`).
-fn quadratic_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
+pub(crate) fn quadratic_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
     let scale = a.abs().max(b.abs()).max(c.abs());
     if scale == 0.0 {
         return vec![];
@@ -353,7 +353,7 @@ pub fn trace_polylines(
             // Long harmonic arcs (a closed orbit is a whole period) need more
             // chords: at least 64 per turn of the oscillator.
             let turns = match arc.flight {
-                Flight::Harmonic { omega } => omega * arc.t / std::f64::consts::TAU,
+                Flight::Harmonic { omega } => omega * arc.t / TAU,
                 _ => 0.0,
             };
             arc.sample(per_arc.max((turns * 64.0).ceil() as usize))

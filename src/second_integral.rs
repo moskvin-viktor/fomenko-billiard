@@ -63,25 +63,10 @@ impl SecondIntegralRange {
 
     /// The four usable Λ bounds `(ell_min, ell_max, hyp_min, hyp_max)`.
     ///
-    /// Boundary lambdas come from the lib's shared segment-walk; the margins
+    /// Boundary lambdas come from [`LambdaRange::of_domain`]; the margins
     /// (`SLIDER_EPS`) leave room for the slider thumb near the separatrix.
     fn confocal_bounds(domain: &domain::Domain) -> (f32, f32, f32, f32) {
-        let cf = ConfocalParams::standard();
-        let (lambda_ell, lambda_hyp) = match crate::confocal::ConfocalStructure::of_domain(domain) {
-            Some(s) => (s.lambda_ell, s.lambda_hyp),
-            // No quadric arcs (polyline): no confocal constraint → full range.
-            None => (0.0, Some(cf.b + 1.0)),
-        };
-        let e = SLIDER_EPS;
-        // For a full ellipse (no hyperbola wall) the hyperbolic side starts just
-        // above the focal separatrix `b`, not at an arbitrary `b + 1`.
-        let hyp_start = lambda_hyp.unwrap_or(cf.b);
-        (
-            lambda_ell + e, // ell_min
-            cf.b - e,       // ell_max
-            hyp_start + e,  // hyp_min
-            cf.a - e,       // hyp_max
-        )
+        LambdaRange::of_domain(domain).bounds(SLIDER_EPS)
     }
 
     /// The value for a slider fraction `t ∈ [0, 1]` of the track.
@@ -178,24 +163,27 @@ impl LambdaRange {
     }
 
     /// The four usable Λ bounds `(ell_min, ell_max, hyp_min, hyp_max)` under
+    /// an inward margin `eps`.
+    pub fn bounds(&self, eps: f32) -> (f32, f32, f32, f32) {
+        let cf = ConfocalParams::standard();
+        (
+            self.lambda_ell + eps, // ell_min
+            cf.b - eps,            // ell_max
+            self.lambda_hyp + eps, // hyp_min
+            cf.a - eps,            // hyp_max
+        )
+    }
+
+    /// The four usable Λ bounds `(ell_min, ell_max, hyp_min, hyp_max)` under
     /// the animation margin.  Used to bounce the animation off each side.
     pub fn animation_bounds(&self) -> (f32, f32, f32, f32) {
-        let cf = ConfocalParams::standard();
-        let e = SECOND_INT_EPS;
-        (
-            self.lambda_ell + e, // ell_min
-            cf.b - e,            // ell_max
-            self.lambda_hyp + e, // hyp_min
-            cf.a - e,            // hyp_max
-        )
+        self.bounds(SECOND_INT_EPS)
     }
 
     /// Clamp `lam` to the valid range, jumping over the forbidden gap between
     /// the ellipse and hyperbola sides (the separatrix near Λ = B).
     pub fn clamp(&self, lam: f32, prev: f32) -> f32 {
-        let cf = ConfocalParams::standard();
-        let (ell_min, ell_max) = (self.lambda_ell + SECOND_INT_EPS, cf.b - SECOND_INT_EPS);
-        let (hyp_min, hyp_max) = (self.lambda_hyp + SECOND_INT_EPS, cf.a - SECOND_INT_EPS);
+        let (ell_min, ell_max, hyp_min, hyp_max) = self.bounds(SECOND_INT_EPS);
 
         let clamped = lam.clamp(ell_min, hyp_max);
         if clamped > ell_max && clamped < hyp_min {
